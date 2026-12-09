@@ -2,17 +2,36 @@
 
 Oobs is a dependency-free browser simulation of small autonomous beings living
 inside a shared 2D environment. Each Oob perceives, explores, moves, collides,
-forages, stores food, eats, and fights according to the same ordered rule
-system.
+forages, stores food, eats, and fights using seven shared rules in an order assigned to each individual.
 
 ![The complete Oobs simulation interface](assets/screenshots/oobs-overview.png)
 
 ## Simulation
 
-- 12 Oobs begin at random, non-overlapping positions around the perimeter.
-- Every Oob has a unique face and one color from a 12-color palette containing
+- Choose a population in **Stats tracker**. Changing modes resets the displayed
+  world. New batches use the settings selected at launch. Random populations
+  independently shuffle all seven rules for each Oob. **Permutes** creates
+  exactly one Oob for every possible ordering.
+
+  | Population | Starting food | Map area relative to default |
+  | --- | ---: | ---: |
+  | 12 | 100 | 1× |
+  | 120 | 1,000 | 10× |
+  | 1,200 | 10,000 | 100× |
+  | Permutes (5,040) | 42,000 | 420× |
+
+  The default population starts around the perimeter. Larger populations
+  occupy randomly assigned, non-overlapping positions in outer rows of the
+  field. The map keeps its aspect ratio. The starting food patch expands across
+  a larger fraction of the field, with wider spacing between particles.
+  Optional corner deposits also spread across a larger area.
+- Oobs use 12 face and color combinations. The palette includes
   white, black, and ten evenly spaced spectrum colors.
-- 100 food particles begin near the center of the environment.
+- Food particles begin near the center. With **Corner food deposits** enabled, every
+  100 cycles another 10%
+  of that starting supply scatters near one corner before Oobs act. Deposits
+  rotate clockwise from the top left and restart there after a world reset.
+  Deposits default to off. Each batch uses the setting selected when it starts.
 - Movement is randomly assigned from 1–10 pixels per cycle.
 - Perception is randomly assigned from 1–10, with each point representing a
   60-pixel sensing radius.
@@ -21,7 +40,8 @@ system.
 - Vitality uses a 1000-point scale. Oobs begin with 600–1000 vitality and lose
   exactly 1 point to time at the start of every cycle.
 - Circular collision physics keep Oobs inside the environment and prevent
-  bodies from passing through one another.
+  living bodies from passing through one another. Dormant Oobs stay where
+  they fell. Living Oobs can pass through them and collect food on contact.
 
 ## Inspecting an Oob
 
@@ -31,27 +51,43 @@ The dashed circle shows the selected Oob's current perception radius.
 
 ![A selected Oob with its perception radius and statistics](assets/screenshots/oobs-perception-detail.png)
 
-The inspector reports vitality, attack, defense, movement, perception, stored
-food, age, body mass, last movement, body color, and last action. Press Escape
-or use the close button to dismiss it.
+The inspector reports current and starting vitality, Hunger Point, attack, defense, movement, perception, stored
+food, age, body mass, lifetime distance, body color, and last action. Press Escape
+or use the close button to dismiss it. Lifetime distance sums the movement
+recorded on each active turn, in simulation pixels.
 
 ## Rules and cycles
 
-Each living Oob loses 1 vitality to time, then receives one turn per cycle. A
-turn can contain one action and movement up to that Oob's movement limit.
-Actions are selected in this order:
+Each living Oob loses 1 vitality to time, then takes a turn if it survives.
+The first applicable rule in its own order determines what it does. The
+inspector lists that order. Explore always applies, so rules placed after it
+are never selected on an ordinary turn. The seven available rules are:
 
-1. Eat touching food when hurt.
-2. Eat stored food when sufficiently hurt and not touching fresh food.
+1. Eat touching food when hungry.
+2. Eat stored food when hungry and not touching an external food source.
 3. Store touching food when storage is available.
 4. Fight a colliding Oob.
+5. Move toward the nearest food source in range.
+6. Move toward the nearest living Oob in range.
+7. Explore toward a waypoint.
 
-Eating and fighting require physical contact. Perception only determines what
+Each Oob starts with a random Hunger Point from 0% to 100%. It is hungry
+when its percentage of missing vitality reaches or exceeds that point. For
+example, a 30% Hunger Point enables eating at 700/1000 vitality or below.
+At 0% it can always eat on its turn. At 100% it goes dormant before it can eat.
+
+Touching a dormant Oob with stored food counts as touching food. A combat
+winner gets first chance to eat or store one portion as part of the fight,
+including when a blocked attack sends the attacker dormant. Any remaining
+portions stay on the body for other Oobs to find and collect.
+
+Eating from the field or a dormant Oob and fighting require physical contact. Perception only determines what
 an Oob can sense and move toward; it does not bypass collision requirements.
 
 ## Controls
 
 - **Run simulation** starts or pauses automatic cycles.
+- **Cycle speed** changes playback from ¼× to 4×. Choosing **Fastest** immediately calculates through the final death, skipping intermediate animation and preserving chart history.
 - **Step one cycle** advances the world once while paused.
 - **Reset world** creates a fresh population and food field.
 - **Clear** removes entries from the world log.
@@ -59,6 +95,40 @@ an Oob can sense and move toward; it does not bypass collision requirements.
 - **Left/Right Arrow** changes the selected Oob while the environment is
   focused.
 - **Escape** closes the inspector.
+
+## Charts
+
+The timeline starts at cycle zero. In a 12-Oob world it plots individual
+vitality or stored food. Larger worlds show two lines together: the living
+population and all stored food, including reserves on dormant Oobs. The
+timeline’s rule order explorer filters the history back to cycle zero and
+shows the selected count, living count, and mean vitality over all selected
+Oobs (dormant Oobs contribute zero). Select a death marker or its matching legend button to see the cause,
+cycle, and food held at death. Storage continues to update as survivors loot
+dormant Oobs. In a 12-Oob world, switch to **Compare Oobs** and select a stat to compare current
+values for the entire population, including dormant Oobs. Reset starts a new
+history. The comparison chart labels each Oob with its death rank or Alive.
+Deaths on the same cycle share a rank.
+
+## Stats tracker
+
+Every Oob has a plain-text rule order key, such as
+`Explore > Fight > Eat stored food > Seek food > Store > Approach Oob > Eat touching food`.
+Identical sequences share a key. In **Rule orders**, choose a population and
+select successive rules to narrow the prefix. Each button shows an Oob count
+and percentage of the current matches. The current world offers individual
+inspection in pages of 12. Completed worlds retain frequencies for the whole
+population and both survival groups, including ties. The selected prefix also
+filters the trait distributions. Numeric distributions with twelve or more
+distinct integer values are grouped into at most ten ranges.
+
+
+Run 10, 100, 1,000, or 10,000 independent simulations in the background.
+Each finished world, including the visible world, contributes once to the
+session total. Stopping a batch retains all its completed results. The Stats tracker shows counts and percentages for the selected trait among the first
+Oobs to die or the longest survivors. Each Oob tied on the first or final
+death cycle contributes one sample. Results accumulate across world resets on the current page.
+Each page load starts a fresh stat session. Graphs start collapsed and continue collecting data.
 
 ## Run locally
 
@@ -94,3 +164,11 @@ oobs/
 The project uses semantic HTML, modern CSS, native JavaScript modules, and the
 Canvas 2D API. It has no runtime libraries, frameworks, package manager, or
 generated build artifacts.
+
+## Project summary
+
+Autonomous Oobs start around the edge of a field with food near its
+center. Each follows the same rules, but its speed, senses, combat traits,
+and Hunger Point affect what happens. An Oob can store food it reaches before
+it is hungry and eat from its reserves later. Step through the world one cycle
+at a time and select an Oob to see what it can sense and which action it took.

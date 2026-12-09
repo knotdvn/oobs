@@ -1,15 +1,14 @@
+import { renderOrderKey, styleRule } from "./rule-labels.js";
+import { createStatCenter } from "./stat-center.js";
+import { summarizeWorld } from "./session-stats.js";
+import { OobCharts } from "./charts.js";
 import { GraphicsSystem } from "./graphics.js";
-import {
-  INITIAL_FOOD_COUNT,
-  INITIAL_OOB_COUNT,
-  OobWorld,
-  WORLD_BOUNDS,
-} from "./simulation.js";
+import { OobWorld } from "./simulation.js";
 
-const AUTO_CYCLE_INTERVAL = 160;
 const MAX_LOG_ENTRIES = 120;
 
 const elements = {
+  speed: document.querySelector("#cycle-speed"),
   canvas: document.querySelector("#world-canvas"),
   eventLog: document.querySelector("#event-log"),
   livingCount: document.querySelector("#living-count"),
@@ -24,8 +23,12 @@ const elements = {
   closeInspector: document.querySelector("#close-inspector"),
   inspectorFace: document.querySelector("#inspector-face"),
   inspectorSoul: document.querySelector("#inspector-soul"),
+  inspectorOrderKey: document.querySelector("#inspector-order-key"),
+  inspectorRuleCounts: document.querySelectorAll("[data-inspector-rule]"),
   inspectorName: document.querySelector("#inspector-name"),
+  inspectorStartingVitality: document.querySelector("#inspector-starting-vitality"),
   inspectorHealth: document.querySelector("#inspector-health"),
+  inspectorHungerPoint: document.querySelector("#inspector-hunger-point"),
   inspectorAttack: document.querySelector("#inspector-attack"),
   inspectorDefense: document.querySelector("#inspector-defense"),
   inspectorMovement: document.querySelector("#inspector-movement"),
@@ -33,17 +36,34 @@ const elements = {
   inspectorFood: document.querySelector("#inspector-food"),
   inspectorAge: document.querySelector("#inspector-age"),
   inspectorMass: document.querySelector("#inspector-mass"),
-  inspectorLastMove: document.querySelector("#inspector-last-move"),
+  inspectorLifetimeDistance: document.querySelector("#inspector-lifetime-distance"),
   inspectorColor: document.querySelector("#inspector-color"),
   inspectorColorSwatch: document.querySelector("#inspector-color-swatch"),
   inspectorAction: document.querySelector("#inspector-action"),
-  eatRuleCount: document.querySelector("#eat-rule-count"),
-  storeRuleCount: document.querySelector("#store-rule-count"),
-  fightRuleCount: document.querySelector("#fight-rule-count"),
+  worldRuleCounts: document.querySelectorAll("[data-world-rule]"),
 };
 
+for (const badge of elements.inspectorRuleCounts) {
+  styleRule(badge.previousElementSibling, badge.dataset.inspectorRule);
+}
+for (const badge of elements.worldRuleCounts) {
+  styleRule(badge.previousElementSibling.querySelector("strong"), badge.dataset.worldRule);
+}
+
 const world = new OobWorld();
-const graphics = new GraphicsSystem(elements.canvas, WORLD_BOUNDS);
+const graphics = new GraphicsSystem(elements.canvas, world.bounds);
+const charts = new OobCharts(world, selectOob);
+const cornerFood = document.querySelector("#corner-food");
+cornerFood.checked = world.cornerFoodEnabled;
+cornerFood.addEventListener("change", () => {
+  world.cornerFoodEnabled = cornerFood.checked;
+});
+const statCenter = createStatCenter(world, oob => {
+  selectOob(oob);
+  elements.closeInspector.focus();
+});
+const pendingEvents = [];
+let fastForwarding = false;
 let selectedSoul = null;
 let autoCycleTimer = null;
 
@@ -54,10 +74,10 @@ function addTextElement(parent, className, text) {
   parent.append(element);
 }
 
-function logEvent(message, type = "system") {
+function logEvent(message, type = "system", cycle = world.cycle) {
   const item = document.createElement("li");
   item.className = "event event--" + type;
-  addTextElement(item, "event__cycle", "C" + world.cycle);
+  addTextElement(item, "event__cycle", "C" + cycle);
   addTextElement(item, "event__message", message);
   elements.eventLog.prepend(item);
 
@@ -75,15 +95,10 @@ function renderSummary() {
     world.livingOobs.length + "/" + world.oobs.length;
   elements.cycleCount.textContent = String(world.cycle);
   elements.foodCount.textContent = String(world.food.length);
-  elements.eatRuleCount.textContent = String(
-    world.rules.getActionCount("eat"),
-  );
-  elements.storeRuleCount.textContent = String(
-    world.rules.getActionCount("store"),
-  );
-  elements.fightRuleCount.textContent = String(
-    world.rules.getActionCount("fight"),
-  );
+  for (const badge of elements.worldRuleCounts) {
+    const key = badge.dataset.worldRule;
+    badge.textContent = String(world.oobs.reduce((sum, oob) => sum + oob.ruleCounts[key], 0));
+  }
   elements.canvas.setAttribute(
     "aria-label",
     "Oob environment at cycle " +
@@ -97,20 +112,10 @@ function renderSummary() {
 }
 
 function renderInspector() {
-  if (selectedSoul === null) {
-    elements.inspector.hidden = true;
-    return;
-  }
-
   const oob = world.findOob(selectedSoul);
-  if (!oob) {
-    selectedSoul = null;
-    graphics.setSelected(null);
-    elements.inspector.hidden = true;
-    return;
-  }
+  elements.inspector.hidden = !oob;
+  if (!oob) return;
 
-  elements.inspector.hidden = false;
   elements.inspectorFace.textContent = oob.isAlive ? oob.face : "(×_×)";
   elements.inspectorFace.style.setProperty(
     "--oob-color",
@@ -123,7 +128,13 @@ function renderInspector() {
   elements.inspectorSoul.textContent =
     "Oob #" + oob.soul + (oob.isAlive ? "" : " · Dormant");
   elements.inspectorName.textContent = oob.name;
+  renderOrderKey(elements.inspectorOrderKey, oob.ruleOrderKey.split(" > "));
+  for (const badge of elements.inspectorRuleCounts) {
+    badge.textContent = String(oob.ruleCounts[badge.dataset.inspectorRule]);
+  }
   elements.inspectorHealth.textContent = oob.health + "/" + oob.maxHealth;
+  elements.inspectorStartingVitality.textContent = String(oob.startingVitality);
+  elements.inspectorHungerPoint.textContent = oob.hungerPoint + "% empty";
   elements.inspectorAttack.textContent = String(oob.attack);
   elements.inspectorDefense.textContent = String(oob.defense);
   elements.inspectorMovement.textContent = oob.movement + " px";
@@ -133,8 +144,8 @@ function renderInspector() {
     oob.storedFood + "/" + oob.storageCapacity;
   elements.inspectorAge.textContent = oob.age + " cycles";
   elements.inspectorMass.textContent = oob.body.mass.toFixed(2);
-  elements.inspectorLastMove.textContent =
-    oob.lastMovement.toFixed(1) + " px";
+  elements.inspectorLifetimeDistance.textContent =
+    oob.lifetimeDistance.toFixed(1) + " px";
   elements.inspectorColor.textContent =
     oob.colorLabel +
     " · " +
@@ -146,60 +157,113 @@ function renderInspector() {
     oob.backgroundColor,
   );
   elements.inspectorAction.textContent = oob.lastAction;
+  styleRule(elements.inspectorAction, oob.lastRule);
 }
 
 function renderInterface() {
+  charts.draw();
   renderSummary();
   renderInspector();
 }
 
+const sidebarToggle = document.querySelector("#sidebar-toggle");
+
+function expandPanel(button, expanded) {
+  document.getElementById(button.getAttribute("aria-controls")).hidden = !expanded;
+  button.setAttribute("aria-expanded", String(expanded));
+  button.textContent = button === sidebarToggle
+    ? (expanded ? "Hide sidebar" : "Show sidebar")
+    : (expanded ? "−" : "+");
+}
+
+for (const button of document.querySelectorAll(".pane-toggle, #sidebar-toggle")) {
+  button.addEventListener("click", () => {
+    const expanding = button.getAttribute("aria-expanded") === "false";
+    expandPanel(button, expanding);
+  });
+}
+
 function selectOob(oob) {
+  if (oob) expandPanel(sidebarToggle, true);
+  const worldList = document.querySelector(".world-rules");
+  worldList.classList.toggle("individual-order", Boolean(oob));
+  const order = oob?.ruleOrder ?? [...world.rules.byId.keys()];
+  for (const rule of order) {
+    for (const badge of document.querySelectorAll('[data-inspector-rule="' + rule + '"], [data-world-rule="' + rule + '"]')) {
+      const row = badge.closest("li");
+      row.parentElement.append(row);
+    }
+  }
   selectedSoul = oob?.soul ?? null;
   graphics.setSelected(selectedSoul);
   renderInspector();
 }
 
-function runOneCycle() {
+function advance() {
   const result = world.runCycle();
-
+  if (result.completed) charts.record();
   for (const event of result.events) {
-    logEvent(event.message, event.action);
+    pendingEvents.push({ ...event, cycle: world.cycle });
   }
+  if (pendingEvents.length > MAX_LOG_ENTRIES) {
+    pendingEvents.splice(0, pendingEvents.length - MAX_LOG_ENTRIES);
+  }
+  const stillAlive = world.livingOobs.length > 0;
+  if (result.completed && !stillAlive) statCenter.record(summarizeWorld(world));
+  return result.completed && stillAlive;
+}
 
+function showProgress() {
+  for (const event of pendingEvents) logEvent(event.message, event.action, event.cycle);
+  pendingEvents.length = 0;
   renderInterface();
-  setStatus(
-    result.completed
-      ? "Cycle " + world.cycle + " complete"
-      : "Simulation complete",
-  );
+}
 
-  if (!result.completed) {
-    stopAutoRun();
+function tick() {
+  // Yield between batches so pause, reset and speed changes stay responsive.
+  const deadline = performance.now() + 14;
+  do {
+    if (!advance()) {
+      stopAutoRun();
+      setStatus("Simulation complete at cycle " + world.cycle);
+      return;
+    }
+  } while (fastForwarding && performance.now() < deadline);
+
+  if (!fastForwarding) {
+    showProgress();
+    setStatus("Cycle " + world.cycle + " complete");
   }
 }
 
 function startAutoRun() {
-  if (autoCycleTimer !== null) {
-    return;
-  }
-
+  if (!world.livingOobs.length) return;
+  fastForwarding = elements.speed.value === "fastest";
+  if (fastForwarding) graphics.stop();
   elements.toggleRun.textContent = "Pause simulation";
   elements.toggleRun.setAttribute("aria-pressed", "true");
   elements.stepCycle.disabled = true;
-  setStatus("Simulation running");
-  autoCycleTimer = window.setInterval(runOneCycle, AUTO_CYCLE_INTERVAL);
+  setStatus(fastForwarding ? "Calculating remaining cycles…" : "Simulation running");
+  autoCycleTimer = window.setInterval(tick, fastForwarding ? 0 : Number(elements.speed.value));
 }
 
 function stopAutoRun() {
-  if (autoCycleTimer !== null) {
-    window.clearInterval(autoCycleTimer);
-    autoCycleTimer = null;
-  }
-
+  window.clearInterval(autoCycleTimer);
+  autoCycleTimer = null;
+  if (fastForwarding) graphics.start(() => world);
+  fastForwarding = false;
+  showProgress();
   elements.toggleRun.textContent = "Run simulation";
   elements.toggleRun.setAttribute("aria-pressed", "false");
-  elements.stepCycle.disabled = false;
+  elements.toggleRun.disabled = !world.livingOobs.length;
+  elements.stepCycle.disabled = elements.toggleRun.disabled;
 }
+
+elements.speed.addEventListener("change", () => {
+  const wasRunning = autoCycleTimer !== null;
+  if (wasRunning) stopAutoRun();
+  if (wasRunning || elements.speed.value === "fastest") startAutoRun();
+});
 
 function cycleSelection(direction) {
   const oobs = world.oobs;
@@ -224,22 +288,33 @@ elements.toggleRun.addEventListener("click", () => {
   }
 });
 
-elements.stepCycle.addEventListener("click", runOneCycle);
+elements.stepCycle.addEventListener("click", tick);
 
-elements.resetWorld.addEventListener("click", () => {
+function resetWorld(mode = world.populationMode) {
   stopAutoRun();
-  world.reset();
+  world.reset(mode);
+  statCenter.worldChanged();
+  charts.reset();
+  elements.toggleRun.disabled = false;
+  elements.stepCycle.disabled = false;
   selectOob(null);
   elements.eventLog.replaceChildren();
   renderInterface();
-  logEvent(
-    INITIAL_OOB_COUNT +
-      " oobs take the perimeter around " +
-      INITIAL_FOOD_COUNT +
-      " food particles.",
-  );
+  logEvent(world.oobs.length + " Oobs start around " + world.initialFoodCount + " food particles.");
   setStatus("World reset");
-});
+}
+
+elements.resetWorld.addEventListener("click", () => resetWorld());
+const populationButtons = document.querySelectorAll("[data-population]");
+for (const button of populationButtons) {
+  button.addEventListener("click", () => {
+    if (button.dataset.population === world.populationMode) return;
+    resetWorld(button.dataset.population);
+    for (const option of populationButtons) {
+      option.setAttribute("aria-pressed", String(option === button));
+    }
+  });
+}
 
 elements.clearLog.addEventListener("click", () => {
   elements.eventLog.replaceChildren();
@@ -276,18 +351,12 @@ elements.canvas.addEventListener("keydown", (event) => {
 });
 
 document.addEventListener("visibilitychange", () => {
-  if (document.hidden && autoCycleTimer !== null) {
+  if (document.hidden && autoCycleTimer !== null && !fastForwarding) {
     stopAutoRun();
     setStatus("Simulation paused while hidden");
   }
 });
 
-world.reset();
-renderInterface();
-logEvent(
-  INITIAL_OOB_COUNT +
-    " oobs take the perimeter around " +
-    INITIAL_FOOD_COUNT +
-    " food particles.",
-);
+resetWorld();
+setStatus("World ready");
 graphics.start(() => world);

@@ -1,5 +1,5 @@
 import { PhysicsSystem } from "./physics.js";
-import { RuleSystem } from "./rules.js";
+import { RuleSystem, orderKey } from "./rules.js";
 
 export const WORLD_BOUNDS = Object.freeze({ width: 1200, height: 700 });
 export const INITIAL_OOB_COUNT = 12;
@@ -7,6 +7,11 @@ export const INITIAL_FOOD_COUNT = 100;
 export const PERCEPTION_PIXELS_PER_POINT = 60;
 export const MAX_VITALITY = 1000;
 export const TIME_VITALITY_COST = 1;
+
+const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
+const FOOD_DROP_INTERVAL = 100;
+
+const FOOD_CORNERS = ["top left", "top right", "bottom right", "bottom left"];
 
 const VITALITY_SCALE = MAX_VITALITY / 10;
 const EXPLORATION_CANDIDATES = 10;
@@ -168,9 +173,37 @@ function createRandomPerimeterPositions(total) {
   );
 }
 
+// A single perimeter cannot fit thousands of non-overlapping bodies.
+function scaledStartingPositions(total, bounds) {
+  if (total === INITIAL_OOB_COUNT) return createRandomPerimeterPositions(total);
+  const columns = Math.floor(bounds.width / MINIMUM_STARTING_DISTANCE);
+  const rows = Math.floor(bounds.height / MINIMUM_STARTING_DISTANCE);
+  const positions = [];
+  for (let layer = 0; positions.length < total; layer++) {
+    const ring = [];
+    for (let y = layer; y < rows - layer; y++) {
+      for (let x = layer; x < columns - layer; x++) {
+        if (y !== layer && y !== rows - layer - 1 && x !== layer && x !== columns - layer - 1) continue;
+        ring.push({ x: (x + 0.5) * bounds.width / columns, y: (y + 0.5) * bounds.height / rows });
+      }
+    }
+    positions.push(...shuffle(ring).slice(0, total - positions.length));
+  }
+  return shuffle(positions);
+}
+
+function* permutations(remaining, prefix = []) {
+  if (!remaining.length) yield prefix;
+  for (const rule of remaining) {
+    yield* permutations(remaining.filter(id => id !== rule), [...prefix, rule]);
+  }
+}
+
 export class Oob {
-  constructor(soul, color, face, position) {
+  constructor(soul, color, face, position, ruleOrder) {
     this.soul = soul;
+    this.ruleOrder = ruleOrder;
+    this.ruleOrderKey = orderKey(ruleOrder);
     this.name = createName();
     this.face = face;
     this.backgroundColor = color.value;
@@ -184,12 +217,20 @@ export class Oob {
     this.perception = randomInteger(1, 10);
     this.perceptionRadius = this.perception * PERCEPTION_PIXELS_PER_POINT;
     this.health = randomInteger(6, 10) * VITALITY_SCALE;
+    this.startingVitality = this.health;
     this.maxHealth = MAX_VITALITY;
+    this.hungerPoint = randomInteger(0, 100);
+    this.death = null;
     this.storedFood = 0;
     this.storageCapacity = 5;
     this.lastAction = "None yet";
     this.lastRule = null;
+    this.ruleCounts = {
+      "eat-fresh": 0, "eat-stored": 0, "store-food": 0, fight: 0,
+      "seek-food": 0, "approach-oob": 0, explore: 0,
+    };
     this.lastMovement = 0;
+    this.lifetimeDistance = 0;
     this.heading = Math.random() * Math.PI * 2;
     this.explorationTarget = null;
     this.explorationCyclesRemaining = 0;
@@ -210,6 +251,10 @@ export class Oob {
     return this.health > 0;
   }
 
+  get isHungry() {
+    return (this.maxHealth - this.health) * 100 >= this.maxHealth * this.hungerPoint;
+  }
+
   takeDamage(amount) {
     this.health = Math.max(0, this.health - amount);
   }
@@ -227,53 +272,108 @@ export class FoodParticle {
 
 export class OobWorld {
   constructor() {
-    this.bounds = WORLD_BOUNDS;
+    this.bounds = { ...WORLD_BOUNDS };
+    this.populationMode = "12";
+    this.cornerFoodEnabled = false;
+    this.foodDrops = 0;
     this.backgroundColor = "#dcebd2";
     this.physics = new PhysicsSystem(this.bounds);
     this.rules = new RuleSystem();
     this.oobs = [];
+    this.activeOobs = [];
     this.food = [];
     this.cycle = 0;
   }
 
   get livingOobs() {
-    return this.oobs.filter((oob) => oob.isAlive);
+    return this.activeOobs;
   }
 
-  reset() {
+  reset(mode = this.populationMode) {
+    const ruleIds = [...this.rules.byId.keys()];
+    const exactOrders = mode === "permutes" ? shuffle([...permutations(ruleIds)]) : null;
+    const total = exactOrders ? exactOrders.length : Number(mode);
+    if (!exactOrders && ![12, 120, 1200].includes(total)) throw new Error("Unknown population size");
+    this.populationMode = String(mode);
+    this.scale = Math.sqrt(total / INITIAL_OOB_COUNT);
+    this.initialFoodCount = Math.round(INITIAL_FOOD_COUNT * total / INITIAL_OOB_COUNT);
+    this.bounds.width = WORLD_BOUNDS.width * this.scale;
+    this.bounds.height = WORLD_BOUNDS.height * this.scale;
+    // Food uses most of the added map extent; its density falls as the world grows.
+    this.foodRadiusX = 118 + 0.45 * (this.bounds.width - WORLD_BOUNDS.width);
+    this.foodRadiusY = 118 + 0.45 * (this.bounds.height - WORLD_BOUNDS.height);
+    this.foodRotation = Math.random() * 2 * Math.PI;
+    this.foodDrops = 0;
     this.cycle = 0;
     this.rules.resetStatistics();
-    const startingPositions = createRandomPerimeterPositions(INITIAL_OOB_COUNT);
-    this.oobs = OOB_COLORS.map((color, index) => {
+    const startingPositions = scaledStartingPositions(total, this.bounds);
+    this.oobs = startingPositions.map((position, index) => {
       return new Oob(
         index + 1,
-        color,
-        OOB_FACES[index],
-        startingPositions[index],
+        OOB_COLORS[index % OOB_COLORS.length],
+        OOB_FACES[index % OOB_FACES.length],
+        position,
+        exactOrders ? exactOrders[index] : shuffle(ruleIds),
       );
     });
+    this.activeOobs = this.oobs.slice();
     this.food = Array.from(
-      { length: INITIAL_FOOD_COUNT },
+      { length: this.initialFoodCount },
       (_, index) => this.createFoodParticle(index + 1),
     );
+    this.physics.indexWorld(this.oobs, this.food);
     this.physics.settleBodies(this.oobs);
   }
 
   createFoodParticle(id) {
     const centerX = this.bounds.width / 2;
     const centerY = this.bounds.height / 2;
-    const angle = Math.random() * Math.PI * 2;
-    const distance = Math.sqrt(Math.random()) * 118;
+    let angle, distance;
+    if (this.scale === 1) {
+      angle = Math.random() * Math.PI * 2;
+      distance = Math.sqrt(Math.random());
+    } else {
+      // Equal-area radial bands and a rotated spiral keep large fields evenly spread.
+      distance = Math.sqrt((id - 1 + Math.random()) / this.initialFoodCount);
+      angle = this.foodRotation + id * GOLDEN_ANGLE + (Math.random() - 0.5) * 0.4 / Math.sqrt(id);
+    }
     return new FoodParticle(
       id,
-      centerX + Math.cos(angle) * distance,
-      centerY + Math.sin(angle) * distance,
+      centerX + Math.cos(angle) * distance * this.foodRadiusX,
+      centerY + Math.sin(angle) * distance * this.foodRadiusY,
     );
+  }
+
+  depositCornerFood() {
+    const dropIndex = this.foodDrops++;
+    const corner = FOOD_CORNERS[dropIndex % FOOD_CORNERS.length];
+    const count = Math.round(this.initialFoodCount * 0.1);
+    const firstId = this.initialFoodCount + dropIndex * count + 1;
+    const spanX = 108 + 0.3 * (this.bounds.width - WORLD_BOUNDS.width);
+    const spanY = 108 + 0.3 * (this.bounds.height - WORLD_BOUNDS.height);
+    const columns = Math.ceil(Math.sqrt(count * spanX / spanY));
+    const rows = Math.ceil(count / columns);
+    for (let i = 0; i < count; i++) {
+      let xInset = randomInteger(12, 120), yInset = randomInteger(12, 120);
+      if (this.scale > 1) {
+        const row = Math.floor(i / columns);
+        const inRow = Math.min(columns, count - row * columns);
+        xInset = 12 + (i % columns + 0.2 + 0.6 * Math.random()) * spanX / inRow;
+        yInset = 12 + (row + 0.2 + 0.6 * Math.random()) * spanY / rows;
+      }
+      const x = corner.endsWith("right") ? this.bounds.width - xInset : xInset;
+      const y = corner.startsWith("bottom") ? this.bounds.height - yInset : yInset;
+      const particle = new FoodParticle(firstId + i, x, y);
+      this.food.push(particle);
+      this.physics.foodGrid?.update(particle, particle);
+    }
+    return { action: "system", message: count + " food particles arrive near the " + corner + " corner." };
   }
 
   removeFood(id) {
     const index = this.food.findIndex((particle) => particle.id === id);
     if (index >= 0) {
+      this.physics.foodGrid?.remove(this.food[index]);
       this.food.splice(index, 1);
       return true;
     }
@@ -308,14 +408,7 @@ export class OobWorld {
     return farthestTarget;
   }
 
-  planMovement(oob) {
-    const perception = this.physics.perceive(oob, this.oobs, this.food);
-    let target = perception.nearestFood;
-
-    if (!target && perception.nearestOob) {
-      target = perception.nearestOob.body;
-    }
-
+  move(oob, target = null) {
     if (target) {
       oob.explorationTarget = null;
       oob.explorationCyclesRemaining = 0;
@@ -366,10 +459,12 @@ export class OobWorld {
         (Math.random() - 0.5) * 0.08;
     }
 
-    return {
+    const movement = {
       x: Math.cos(oob.heading) * oob.movement,
       y: Math.sin(oob.heading) * oob.movement,
     };
+    oob.lastMovement = this.physics.moveOob(oob, movement, this.oobs);
+    oob.lifetimeDistance += oob.lastMovement;
   }
 
   runCycle() {
@@ -389,7 +484,8 @@ export class OobWorld {
     }
 
     this.cycle += 1;
-    for (const oob of this.oobs) {
+    if (this.cornerFoodEnabled && this.cycle % FOOD_DROP_INTERVAL === 0) events.push(this.depositCornerFood());
+    for (const oob of activeOobs) {
       oob.body.velocity.x = 0;
       oob.body.velocity.y = 0;
     }
@@ -399,6 +495,7 @@ export class OobWorld {
       oob.age += 1;
 
       if (!oob.isAlive) {
+        oob.death = { cycle: this.cycle, cause: "Vitality exhausted by time", food: oob.storedFood };
         oob.lastAction = "Vitality exhausted by time";
         oob.lastRule = "time-vitality";
         events.push({
@@ -414,28 +511,18 @@ export class OobWorld {
         continue;
       }
 
-      const perception = this.physics.perceive(oob, this.oobs, this.food);
+      const perception = oob.ruleOrder[0] === "explore" ? null : this.physics.perceive(oob, this.oobs, this.food);
       const outcome = this.rules.execute({
         oob,
         perception,
         world: this,
       });
 
-      if (outcome) {
-        events.push(outcome);
-      }
-
-      if (oob.isAlive) {
-        const intendedMovement = this.planMovement(oob);
-        oob.lastMovement = this.physics.moveOob(
-          oob,
-          intendedMovement,
-          this.oobs,
-        );
-      }
+      if (outcome?.message) events.push(outcome);
     }
 
-    this.physics.settleBodies(this.oobs);
+    this.activeOobs = activeOobs.filter(oob => oob.isAlive);
+    this.physics.settleBodies(this.activeOobs);
     return { completed: true, events };
   }
 }

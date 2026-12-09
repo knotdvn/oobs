@@ -1,7 +1,17 @@
+export const RULE_WORDS = Object.freeze({
+  "eat-fresh": "Eat touching food", "eat-stored": "Eat stored food", "store-food": "Store",
+  fight: "Fight", "seek-food": "Seek food", "approach-oob": "Approach Oob", explore: "Explore",
+});
+
+export function orderKey(order) {
+  return order.map(id => RULE_WORDS[id]).join(" > ");
+}
+
 export const ACTION_TYPES = Object.freeze({
   EAT: "eat",
   STORE: "store",
   FIGHT: "fight",
+  MOVE: "move",
 });
 
 const STORED_FOOD_VITALITY = 200;
@@ -12,21 +22,48 @@ function randomInteger(minimum, maximum) {
   return Math.floor(Math.random() * (maximum - minimum + 1)) + minimum;
 }
 
+function takeTouchingFood({ oob, perception, world }, eat) {
+  const food = perception.touchingFood[0];
+  const source = food.owner ? "food from " + food.owner.name : "touching food";
+  if (food.owner) {
+    food.owner.storedFood -= 1;
+  } else {
+    world.removeFood(food.id);
+  }
+
+  if (eat) {
+    const nutrition = food.owner ? STORED_FOOD_VITALITY : food.nutrition;
+    const restored = Math.min(nutrition, oob.maxHealth - oob.health);
+    oob.health += restored;
+    return oob.name + " eats " + source + " and restores " + restored + " vitality.";
+  }
+  oob.storedFood += 1;
+  return oob.name + " stores " + source + " (" + oob.storedFood + "/" + oob.storageCapacity + ").";
+}
+
+function finishFight(winner, defeated, world, message) {
+  defeated.death = { cycle: world.cycle, cause: message, food: defeated.storedFood };
+  if (defeated.storedFood === 0 || (!winner.isHungry && winner.storedFood >= winner.storageCapacity)) {
+    return message;
+  }
+  // Resolve the winner's first pickup before another Oob can take a turn.
+  const pickup = world.rules.execute({
+    oob: winner,
+    perception: { touchingFood: [{ owner: defeated }], touchingOobs: [] },
+    world,
+  }, ["eat-fresh", "store-food"]);
+  return pickup ? message + " " + pickup.message : message;
+}
+
 function createRules() {
   return [
     {
       id: "eat-fresh",
       action: ACTION_TYPES.EAT,
-      label: "Ate fresh food",
+      label: "Ate touching food",
       applies: ({ oob, perception }) =>
-        oob.health < oob.maxHealth && perception.touchingFood.length > 0,
-      execute: ({ oob, perception, world }) => {
-        const food = perception.touchingFood[0];
-        world.removeFood(food.id);
-        const restored = Math.min(food.nutrition, oob.maxHealth - oob.health);
-        oob.health += restored;
-        return oob.name + " eats touching food and restores " + restored + " vitality.";
-      },
+        oob.isHungry && perception.touchingFood.length > 0,
+      execute: (context) => takeTouchingFood(context, true),
     },
     {
       id: "eat-stored",
@@ -35,7 +72,7 @@ function createRules() {
       applies: ({ oob, perception }) =>
         perception.touchingFood.length === 0 &&
         oob.storedFood > 0 &&
-        oob.health <= oob.maxHealth * 0.7,
+        oob.isHungry,
       execute: ({ oob }) => {
         oob.storedFood -= 1;
         const restored = Math.min(
@@ -53,26 +90,14 @@ function createRules() {
       applies: ({ oob, perception }) =>
         oob.storedFood < oob.storageCapacity &&
         perception.touchingFood.length > 0,
-      execute: ({ oob, perception, world }) => {
-        const food = perception.touchingFood[0];
-        world.removeFood(food.id);
-        oob.storedFood += 1;
-        return (
-          oob.name +
-          " stores touching food (" +
-          oob.storedFood +
-          "/" +
-          oob.storageCapacity +
-          ")."
-        );
-      },
+      execute: (context) => takeTouchingFood(context, false),
     },
     {
       id: "fight",
       action: ACTION_TYPES.FIGHT,
       label: "Fought an oob",
       applies: ({ perception }) => perception.touchingOobs.length > 0,
-      execute: ({ oob, perception }) => {
+      execute: ({ oob, perception, world }) => {
         const target = perception.touchingOobs.reduce((weakest, candidate) =>
           candidate.health < weakest.health ? candidate : weakest,
         );
@@ -88,7 +113,7 @@ function createRules() {
                 " for " +
                 FIGHT_DAMAGE +
                 " vitality."
-            : oob.name + " sends " + target.name + " dormant.";
+            : finishFight(oob, target, world, oob.name + " sends " + target.name + " dormant.");
         }
 
         oob.takeDamage(FIGHT_RECOIL);
@@ -99,8 +124,30 @@ function createRules() {
               "; recoil costs " +
               FIGHT_RECOIL +
               " vitality."
-          : target.name + " blocks the attack and " + oob.name + " goes dormant.";
+          : finishFight(target, oob, world,
+              target.name + " blocks the attack. " + oob.name + " goes dormant from recoil.");
       },
+    },
+    {
+      id: "seek-food",
+      action: ACTION_TYPES.MOVE,
+      label: "Sought food",
+      applies: ({ perception }) => Boolean(perception.nearestFood),
+      execute: ({ oob, perception, world }) => world.move(oob, perception.nearestFood),
+    },
+    {
+      id: "approach-oob",
+      action: ACTION_TYPES.MOVE,
+      label: "Approached an Oob",
+      applies: ({ perception }) => Boolean(perception.nearestOob),
+      execute: ({ oob, perception, world }) => world.move(oob, perception.nearestOob.body),
+    },
+    {
+      id: "explore",
+      action: ACTION_TYPES.MOVE,
+      label: "Explored",
+      applies: () => true,
+      execute: ({ oob, world }) => world.move(oob),
     },
   ];
 }
@@ -108,6 +155,7 @@ function createRules() {
 export class RuleSystem {
   constructor() {
     this.rules = createRules();
+    this.byId = new Map(this.rules.map(rule => [rule.id, rule]));
     this.actionCounts = new Map(
       Object.values(ACTION_TYPES).map((action) => [action, 0]),
     );
@@ -119,12 +167,16 @@ export class RuleSystem {
     }
   }
 
-  select(context) {
-    return this.rules.find((rule) => rule.applies(context)) ?? null;
+  select(context, order = context.oob.ruleOrder) {
+    for (const id of order) {
+      const rule = this.byId.get(id);
+      if (rule.applies(context)) return rule;
+    }
+    return null;
   }
 
-  execute(context) {
-    const selectedRule = this.select(context);
+  execute(context, order) {
+    const selectedRule = this.select(context, order);
 
     if (!selectedRule) {
       context.oob.lastAction = "No action";
@@ -134,6 +186,7 @@ export class RuleSystem {
     const message = selectedRule.execute(context);
     context.oob.lastAction = selectedRule.label;
     context.oob.lastRule = selectedRule.id;
+    context.oob.ruleCounts[selectedRule.id]++;
     this.actionCounts.set(
       selectedRule.action,
       this.getActionCount(selectedRule.action) + 1,

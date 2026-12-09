@@ -6,6 +6,7 @@ export class GraphicsSystem {
     this.selectedSoul = null;
     this.animationFrame = null;
     this.worldProvider = null;
+    this.panel = canvas.closest("details");
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(this.canvas);
     this.resize();
@@ -27,11 +28,25 @@ export class GraphicsSystem {
     this.worldProvider = worldProvider;
 
     const drawFrame = (time) => {
-      this.render(this.worldProvider(), time);
+      const world = this.worldProvider();
+      if (this.panel.open) {
+        const frame = [world.oobs, world.cycle, this.selectedSoul, this.canvas.width, this.canvas.height];
+        if (world.oobs.length <= 120 || frame.some((value, i) => value !== this.lastFrame?.[i])) {
+          this.render(world, time);
+          this.lastFrame = frame;
+        }
+      } else {
+        this.lastFrame = null;
+      }
       this.animationFrame = window.requestAnimationFrame(drawFrame);
     };
 
     this.animationFrame = window.requestAnimationFrame(drawFrame);
+  }
+
+  stop() {
+    window.cancelAnimationFrame(this.animationFrame);
+    this.animationFrame = null;
   }
 
   setSelected(soul) {
@@ -68,6 +83,19 @@ export class GraphicsSystem {
     const selectedOob = world.findOob(this.selectedSoul);
     if (selectedOob?.isAlive) {
       this.drawPerception(context, selectedOob);
+    }
+
+    if (world.oobs.length > 120) {
+      context.fillStyle = "#d49a00";
+      for (const food of world.food) context.fillRect(food.x - food.radius, food.y - food.radius, food.radius * 2, food.radius * 2);
+      for (const oob of world.oobs) {
+        context.fillStyle = oob.isAlive ? oob.backgroundColor : "#95958e";
+        context.beginPath();
+        context.arc(oob.body.x, oob.body.y, oob.body.radius, 0, Math.PI * 2);
+        context.fill();
+      }
+      if (selectedOob) this.drawOob(context, selectedOob, true);
+      return;
     }
 
     this.drawFood(context, world.food, time);
@@ -113,7 +141,7 @@ export class GraphicsSystem {
     context.setLineDash([7, 9]);
     context.lineWidth = 2;
     context.beginPath();
-    context.arc(centerX, centerY, 140, 0, Math.PI * 2);
+    context.ellipse(centerX, centerY, world.foodRadiusX + 22, world.foodRadiusY + 22, 0, 0, Math.PI * 2);
     context.stroke();
     context.restore();
   }
