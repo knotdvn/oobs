@@ -1,17 +1,10 @@
 import { renderOrderKey } from "./rule-labels.js";
-import { addResult, emptySession, traitCounts, variables } from "./session-stats.js";
+import { addResult, emptySession, rankRules, variables } from "./session-stats.js";
 
-import { createOrderExplorer } from "./order-explorer.js";
+
 
 export function createStatCenter(world, inspectOob) {
   const session = emptySession();
-  let prefix = [];
-  const orders = createOrderExplorer(world, session, inspectOob, words => {
-    prefix = words;
-    render();
-  });
-  document.querySelector("#clear-prefix").onclick = () => orders.clear();
-
   const panel = document.querySelector("#distribution-panel");
   const group = document.querySelector("#distribution-group");
   const variable = document.querySelector("#distribution-variable");
@@ -25,9 +18,7 @@ export function createStatCenter(world, inspectOob) {
   function render() {
     total.textContent = session.completed.toLocaleString() + " completed simulations this session";
     if (!panel.open) return;
-    document.querySelector("#trait-prefix").hidden = !prefix.length;
-    renderOrderKey(document.querySelector("#trait-prefix-value"), prefix);
-    let counts = Object.entries(traitCounts(session, group.value, variable.value, prefix));
+    let counts = Object.entries(session[group.value][variable.value] ?? {});
     let bin = variables[variable.value][2];
     if (counts.length >= 12 && counts.every(([value]) => Number.isInteger(Number(value)))) {
       const values = counts.map(([value]) => Number(value));
@@ -47,7 +38,7 @@ export function createStatCenter(world, inspectOob) {
     const samples = counts.reduce((sum, [, n]) => sum + n, 0);
     document.querySelector("#distribution-samples").textContent = samples
       ? samples.toLocaleString() + " Oobs · same-cycle ties included"
-      : (session.completed ? "No Oobs in this group match the selected prefix." : "Complete a simulation to see its distribution.");
+      : "Complete a simulation to see its distribution.";
     histogram.replaceChildren(...counts.map(([value, n]) => {
       const row = document.createElement("li");
       const name = document.createElement("span");
@@ -63,9 +54,33 @@ export function createStatCenter(world, inspectOob) {
     }));
   }
 
+  function renderBoards() {
+    const rules = rankRules(session.ruleCycles);
+    for (const side of ["top", "bottom"]) {
+      const ruleList = document.getElementById(side + "-rules");
+      ruleList.replaceChildren(...rules[side].map(([key, cycles]) => {
+        const row = document.createElement("li");
+        const label = document.createElement("span");
+        renderOrderKey(label, key.split(" > "));
+        row.append(label, " · " + cycles.toLocaleString() + " cycles");
+        return row;
+      }));
+      document.getElementById(side + "-oobs").replaceChildren(...session[side].map(oob => {
+        const row = document.createElement("li");
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "text-button";
+        button.textContent = oob.name + " #" + oob.soul + " · Run " + oob.run + " · " + oob.age.toLocaleString() + " cycles";
+        button.onclick = () => inspectOob(oob);
+        row.append(button);
+        return row;
+      }));
+    }
+  }
+
   function record(result) {
     addResult(session, result);
-    orders.refresh();
+    renderBoards();
     render();
   }
 
@@ -119,5 +134,5 @@ export function createStatCenter(world, inspectOob) {
   group.addEventListener("change", render);
   variable.addEventListener("change", render);
   render();
-  return { record, worldChanged: orders.worldChanged };
+  return { record };
 }

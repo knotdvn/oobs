@@ -60,11 +60,13 @@ cornerFood.addEventListener("change", () => {
 });
 const statCenter = createStatCenter(world, oob => {
   selectOob(oob);
-  elements.closeInspector.focus();
+  elements.closeInspector.focus({ preventScroll: true });
+  elements.inspector.scrollIntoView({ block: "start" });
 });
 const pendingEvents = [];
 let fastForwarding = false;
 let selectedSoul = null;
+let inspectedOob = null;
 let autoCycleTimer = null;
 
 function addTextElement(parent, className, text) {
@@ -112,7 +114,7 @@ function renderSummary() {
 }
 
 function renderInspector() {
-  const oob = world.findOob(selectedSoul);
+  const oob = inspectedOob;
   elements.inspector.hidden = !oob;
   if (!oob) return;
 
@@ -126,7 +128,7 @@ function renderInspector() {
     oob.foregroundColor,
   );
   elements.inspectorSoul.textContent =
-    "Oob #" + oob.soul + (oob.isAlive ? "" : " · Dormant");
+    (oob.run ? "Run " + oob.run + " · " : "") + "Oob #" + oob.soul + (oob.isAlive ? "" : " · Dormant");
   elements.inspectorName.textContent = oob.name;
   renderOrderKey(elements.inspectorOrderKey, oob.ruleOrderKey.split(" > "));
   for (const badge of elements.inspectorRuleCounts) {
@@ -194,7 +196,8 @@ function selectOob(oob) {
       row.parentElement.append(row);
     }
   }
-  selectedSoul = oob?.soul ?? null;
+  inspectedOob = oob;
+  selectedSoul = oob && !oob.run ? oob.soul : null;
   graphics.setSelected(selectedSoul);
   renderInspector();
 }
@@ -293,7 +296,6 @@ elements.stepCycle.addEventListener("click", tick);
 function resetWorld(mode = world.populationMode) {
   stopAutoRun();
   world.reset(mode);
-  statCenter.worldChanged();
   charts.reset();
   elements.toggleRun.disabled = false;
   elements.stepCycle.disabled = false;

@@ -728,3 +728,48 @@ canvas {
 #distribution li { display: grid; grid-template-columns: minmax(6ch, 12ch) 1fr minmax(10ch, auto);
   gap: 12px; align-items: center; margin-block: 5px; font-size: .85rem; font-variant-numeric: tabular-nums; }
 #distribution i { display: block; height: 14px; min-width: 1px; background: var(--blue); }
+
+body { isolation: isolate; }
+.attempt-numbers { display: contents; }
+
+.attempt-number {
+  position: fixed;
+  top: 0;
+  z-index: -1;
+  padding: 1px 3px;
+  color: var(--muted);
+  /* One monospace digit plus its padding fits within the page gutter. */
+  font: 600 min(calc(2 * clamp(2.9rem, 6vw, 6.4rem)), max(20px, calc(75vw - 1146px))) / 1 monospace;
+}
+
+.attempt-current {
+  left: 50%;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.attempt-next { left: 0; }
+
+.attempt-previous {
+  right: 0;
+}
+
+@media (max-width: 620px) {
+  .attempt-numbers {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+    padding: 2px 12px 3px;
+  }
+
+  .attempt-number {
+    position: static;
+    z-index: auto;
+    transform: none;
+    font-size: 1rem;
+  }
+
+  .attempt-next { grid-column: 1; justify-self: start; }
+  .attempt-current { grid-column: 2; }
+  .attempt-previous { grid-column: 3; justify-self: end; }
+}

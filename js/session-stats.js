@@ -26,53 +26,70 @@ export function orderCounts(oobs) {
   return counts;
 }
 
+const LIMIT = 12;
+
+// Only the best twelve candidates for each end need to cross the worker boundary.
+function consider(list, candidate, compare) {
+  if (list.length === LIMIT && compare(candidate, list[LIMIT - 1]) >= 0) return;
+  const index = list.findIndex(item => compare(candidate, item) < 0);
+  if (index < 0) list.push(candidate);
+  else list.splice(index, 0, candidate);
+  if (list.length > LIMIT) list.pop();
+}
+
+function survivalRank(a, b, direction) {
+  return direction * (a.age - b.age) || (a.run ?? 0) - (b.run ?? 0) || a.soul - b.soul;
+}
+
 export function summarizeWorld(world) {
   const cycles = world.oobs.map(o => o.death.cycle);
   function samples(oobs) {
-    return oobs.map(o => ({
-      orderKey: o.ruleOrderKey,
-      values: Object.fromEntries(Object.entries(variables).map(([key, [, read]]) => [key, read(o)])),
-    }));
+    return oobs.map(o => Object.fromEntries(
+      Object.entries(variables).map(([key, [, read]]) => [key, read(o)])));
   }
   const firstCycle = Math.min(...cycles), lastCycle = Math.max(...cycles);
-  const first = world.oobs.filter(o => o.death.cycle === firstCycle);
-  const longest = world.oobs.filter(o => o.death.cycle === lastCycle);
+  const ruleCycles = {}, top = [], bottom = [];
+  for (const oob of world.oobs) {
+    ruleCycles[oob.ruleOrderKey] = (ruleCycles[oob.ruleOrderKey] ?? 0) + oob.age;
+    consider(top, oob, (a, b) => survivalRank(a, b, -1));
+    consider(bottom, oob, (a, b) => survivalRank(a, b, 1));
+  }
   return {
-    first: samples(first), longest: samples(longest),
-    orders: { all: orderCounts(world.oobs), first: orderCounts(first), longest: orderCounts(longest) },
+    first: samples(world.oobs.filter(o => o.death.cycle === firstCycle)),
+    longest: samples(world.oobs.filter(o => o.death.cycle === lastCycle)),
+    ruleCycles, top: structuredClone(top), bottom: structuredClone(bottom),
   };
 }
 
 export function emptySession() {
-  return { completed: 0, longest: {}, first: {}, orders: { all: {}, first: {}, longest: {} }, traitsByOrder: { longest: {}, first: {} } };
+  return { completed: 0, longest: {}, first: {}, ruleCycles: {}, top: [], bottom: [] };
 }
 
 export function addResult(session, result) {
+  session.completed++;
   for (const group of ["longest", "first"]) {
     for (const sample of result[group]) {
-      const traits = session.traitsByOrder[group][sample.orderKey] ??= {};
-      for (const [key, value] of Object.entries(sample.values)) {
+      for (const [key, value] of Object.entries(sample)) {
         const counts = session[group][key] ??= {};
         counts[value] = (counts[value] ?? 0) + 1;
-        const orderBin = traits[key] ??= {};
-        orderBin[value] = (orderBin[value] ?? 0) + 1;
       }
     }
   }
-  for (const [group, counts] of Object.entries(result.orders)) {
-    const totals = session.orders[group];
-    for (const [key, count] of Object.entries(counts)) totals[key] = (totals[key] ?? 0) + count;
+  for (const [key, cycles] of Object.entries(result.ruleCycles)) {
+    session.ruleCycles[key] = (session.ruleCycles[key] ?? 0) + cycles;
   }
-  session.completed++;
+  for (const [group, direction] of [["top", -1], ["bottom", 1]]) {
+    for (const oob of result[group]) {
+      consider(session[group], { ...oob, run: session.completed }, (a, b) => survivalRank(a, b, direction));
+    }
+  }
 }
 
-export function traitCounts(session, group, variable, prefix) {
-  if (!prefix.length) return session[group][variable] ?? {};
-  const filter = prefix.join(" > ");
-  const result = {};
-  for (const [order, traits] of Object.entries(session.traitsByOrder[group])) {
-    if (order !== filter && !order.startsWith(filter + " > ")) continue;
-    for (const [value, n] of Object.entries(traits[variable])) result[value] = (result[value] ?? 0) + n;
+export function rankRules(totals) {
+  const top = [], bottom = [];
+  for (const entry of Object.entries(totals)) {
+    consider(top, entry, (a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+    consider(bottom, entry, (a, b) => a[1] - b[1] || a[0].localeCompare(b[0]));
   }
-  return result;
+  return { top, bottom };
 }

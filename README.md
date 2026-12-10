@@ -1,5 +1,8 @@
 # Oobs
 
+The homepage runs Attempt 2. [Attempt 1](attempt1.html) loads its archived
+code and assets from `attempt1/`. [Attempt 0](attempt0/) runs from its own folder.
+
 Oobs is a dependency-free browser simulation of small autonomous beings living
 inside a shared 2D environment. Each Oob perceives, explores, moves, collides,
 forages, stores food, eats, and fights using seven shared rules in an order assigned to each individual.
@@ -114,14 +117,15 @@ Deaths on the same cycle share a rank.
 
 Every Oob has a plain-text rule order key, such as
 `Explore > Fight > Eat stored food > Seek food > Store > Approach Oob > Eat touching food`.
-Identical sequences share a key. In **Rule orders**, choose a population and
-select successive rules to narrow the prefix. Each button shows an Oob count
-and percentage of the current matches. The current world offers individual
-inspection in pages of 12. Completed worlds retain frequencies for the whole
-population and both survival groups, including ties. The selected prefix also
-filters the trait distributions. Numeric distributions with twelve or more
-distinct integer values are grouped into at most ten ranges.
+Identical sequences share a key. Use the **Rule order explorer** tab beside
+**Timeline** to filter the current world. The tabs stack on small screens.
 
+**Top Rules** and **Bottom Rules** rank observed orders by the sum of all
+member lifespans across completed simulations this session. **Top Oobs** and
+**Bottom Oobs** rank individual lifespans, with at most 12 entries on each
+board. Tied rule totals use alphabetical order. Tied Oobs use run completion
+order, then Oob number. Select an individual to inspect its final stats and
+rule order, including individuals from batch runs.
 
 Run 10, 100, 1,000, or 10,000 independent simulations in the background.
 Each finished world, including the visible world, contributes once to the

@@ -58,7 +58,30 @@ export class OobCharts {
     this.selectedStats = { timeline: "health", bars: "health" };
     this.facets = document.querySelector("#timeline-order-panel");
     this.summary = document.querySelector("#timeline-summary");
-    this.facets.addEventListener("toggle", () => this.renderFacets());
+    this.timeline = document.querySelector("#timeline-content");
+    const tabs = [...document.querySelectorAll(".timeline-tabs [role=tab]")];
+    const activate = tab => {
+      for (const item of tabs) {
+        const active = item === tab;
+        item.setAttribute("aria-selected", String(active));
+        item.tabIndex = active ? 0 : -1;
+        document.getElementById(item.getAttribute("aria-controls")).hidden = !active;
+      }
+      this.draw();
+    };
+    for (const [index, tab] of tabs.entries()) {
+      tab.addEventListener("click", () => activate(tab));
+      tab.addEventListener("keydown", event => {
+        let next;
+        if (["ArrowRight", "ArrowLeft", "ArrowDown", "ArrowUp"].includes(event.key)) next = tabs[1 - index];
+        if (event.key === "Home") next = tabs[0];
+        if (event.key === "End") next = tabs[1];
+        if (!next) return;
+        event.preventDefault();
+        activate(next);
+        next.focus();
+      });
+    }
     this.view.addEventListener("change", () => {
       this.setOptions();
       this.showGroup();
@@ -78,7 +101,6 @@ export class OobCharts {
     this.viewControls.hidden = this.aggregate;
     if (this.aggregate) this.view.value = "timeline";
     const timeline = this.view.value === "timeline";
-    document.querySelector("#chart-title").textContent = timeline ? "Oob timeline" : "Compare Oobs";
     const keys = timeline ? ["health", "storedFood"] : Object.keys(metrics);
     this.stat.replaceChildren(...keys.map(key => new Option(metrics[key][0], key)));
     this.stat.value = this.selectedStats[this.view.value];
@@ -90,7 +112,7 @@ export class OobCharts {
   }
 
   renderFacets() {
-    if (!this.facets.open || !this.livingCounts || !this.facetsDirty) return;
+    if (this.facets.hidden || !this.livingCounts || !this.facetsDirty) return;
     this.facetsDirty = false;
     renderRulePrefix(this.livingCounts, this.prefix, words => this.filter(words),
       document.querySelector("#timeline-prefix"), document.querySelector("#timeline-branches"),
@@ -231,6 +253,16 @@ export class OobCharts {
   draw() {
     if (!this.series || !this.panel.open) return;
     this.renderFacets();
+    let living = 0, vitality = 0;
+    for (const {oob} of this.filtered) {
+      if (oob.isAlive) living++;
+      vitality += oob.health;
+    }
+    const matched = this.filtered.length;
+    const avg = matched ? (vitality / matched).toFixed(1) : "—";
+    this.summary.textContent = matched.toLocaleString() + " selected · " + living.toLocaleString() +
+      " living · Average vitality (all selected): " + avg;
+    if (this.timeline.hidden) return;
     const width = this.plot.clientWidth, height = this.plot.clientHeight;
     const ratio = Math.min(window.devicePixelRatio || 1, 2);
     const canvas = this.canvas;
@@ -244,15 +276,6 @@ export class OobCharts {
     const key = this.stat.value;
     const [metricLabel, read] = metrics[key];
     const label = this.aggregate ? "Count" : metricLabel;
-    let living = 0, vitality = 0;
-    for (const {oob} of this.filtered) {
-      if (oob.isAlive) living++;
-      vitality += oob.health;
-    }
-    const matched = this.filtered.length;
-    const avg = matched ? (vitality / matched).toFixed(1) : "—";
-    this.summary.textContent = matched.toLocaleString() + " selected · " + living.toLocaleString() +
-      " living · Average vitality (all selected): " + avg;
     const timeline = this.view.value === "timeline";
     const values = this.visible.map(({oob}) => read(oob));
     const ranks = timeline ? [] : this.visible.map(({ oob }) => {

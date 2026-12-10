@@ -8,16 +8,16 @@
       content="Oobs is a tiny, agent-based world with rules, movement, collision physics, and food."
     >
     <meta name="theme-color" content="#f3f0e8">
-    <title>Oobs — The Living Environment</title>
+    <title>Oobs — Attempt 2</title>
     <link rel="icon" href="assets/oob-mark.svg" type="image/svg+xml">
     <link rel="stylesheet" href="css/styles.css">
     <script src="js/app.js" type="module"></script>
   </head>
   <body>
-    <div class="attempt-numbers">
-      <span class="attempt-number attempt-current" aria-label="Attempt 1" role="img">1</span>
-      <a class="attempt-number attempt-previous" href="attempt0/" aria-label="Open Attempt 0">0</a>
-    </div>
+    <nav class="attempt-numbers" aria-label="Oobs attempts">
+      <span class="attempt-number attempt-current" aria-current="page" aria-label="Attempt 2">2</span>
+      <a class="attempt-number attempt-previous" href="attempt1.html" aria-label="Open Attempt 1">1</a>
+    </nav>
     <a class="skip-link" href="#simulation">Skip to the simulation</a>
 
     <main id="simulation" aria-label="Oobs simulation">
@@ -87,8 +87,12 @@
                   <span><i class="key-dot key-dot--oob"></i> Oob</span>
                 </div>
               </div>
-              <details class="chart-panel">
-                <summary id="chart-title">Oob timeline</summary>
+              <div class="chart-panel">
+                <div class="timeline-tabs" role="tablist" aria-label="Simulation history">
+                  <button type="button" role="tab" id="chart-title" aria-controls="timeline-content" aria-selected="true">Timeline</button>
+                  <button type="button" role="tab" id="explorer-tab" aria-controls="timeline-order-panel" aria-selected="false" tabindex="-1">Rule order explorer</button>
+                </div>
+                <section role="tabpanel" id="timeline-content" aria-labelledby="chart-title">
                 <header class="panel-header">
                   <div class="chart-controls">
                     <label>View <select id="chart-view">
@@ -97,13 +101,6 @@
                     <label>Y axis <select id="chart-stat"></select></label>
                   </div>
                 </header>
-                <details id="timeline-order-panel">
-                  <summary>Rule order explorer</summary>
-                  <nav id="timeline-prefix" aria-label="Timeline rule order prefix"></nav>
-                  <p id="timeline-matches"></p>
-                  <div id="timeline-branches" class="control-actions"></div>
-                </details>
-                <p id="timeline-summary"></p>
                 <div class="chart-scroll">
                   <div class="chart-plot">
                     <canvas id="history-chart" role="img" aria-label="Vitality by cycle"></canvas>
@@ -112,7 +109,14 @@
                 </div>
                 <div id="chart-legend" aria-label="Oob legend"></div>
                 <p id="death-detail" role="status" hidden></p>
-              </details>
+                </section>
+                <section role="tabpanel" id="timeline-order-panel" aria-labelledby="explorer-tab" hidden>
+                  <nav id="timeline-prefix" aria-label="Timeline rule order prefix"></nav>
+                  <p id="timeline-matches"></p>
+                  <div id="timeline-branches" class="control-actions"></div>
+                </section>
+                <p id="timeline-summary"></p>
+              </div>
             </footer>
           </details>
           <button class="sidebar-toggle" id="sidebar-toggle" type="button"
@@ -296,29 +300,13 @@
           <button class="button" id="batch-stop" hidden>Stop batch</button>
         </div>
         <p id="batch-status" role="status"></p>
-        <details id="order-panel">
-          <summary>Rule orders</summary>
-          <label class="chart-controls">Population
-            <select id="order-cohort">
-              <option value="current">Current world</option>
-              <option value="all">All completed worlds</option>
-              <option value="longest">Longest survivors</option>
-              <option value="first">First to die</option>
-            </select>
-          </label>
-          <nav id="order-prefix" aria-label="Rule order prefix"></nav>
-          <p id="order-summary" role="status"></p>
-          <div id="order-branches" class="control-actions"></div>
-          <details id="order-matches">
-            <summary>Inspect matching Oobs</summary>
-            <div id="order-members" class="control-actions"></div>
-            <div class="control-actions">
-              <button type="button" id="order-prev">Previous</button>
-              <span id="order-page"></span>
-              <button type="button" id="order-next">Next</button>
-            </div>
-          </details>
-        </details>
+        <p>Rankings use completed simulations in this session. Rule scores add the lifespans of every Oob with that exact order.</p>
+        <div class="leaderboards">
+          <section><h3>Top Rules</h3><ol id="top-rules"></ol></section>
+          <section><h3>Bottom Rules</h3><ol id="bottom-rules"></ol></section>
+          <section><h3>Top Oobs</h3><ol id="top-oobs"></ol></section>
+          <section><h3>Bottom Oobs</h3><ol id="bottom-oobs"></ol></section>
+        </div>
         <details id="distribution-panel">
           <summary>Survival distributions</summary>
           <div class="chart-controls">
@@ -328,9 +316,6 @@
             </select></label>
             <label>Variable <select id="distribution-variable"></select></label>
           </div>
-          <div id="trait-prefix" hidden>Rule-order filter · <span id="trait-prefix-value"></span>
-            <button type="button" id="clear-prefix">Clear filter</button>
-          </div>
           <p id="distribution-samples"></p>
           <ul id="distribution" aria-label="Oob count and percentage by value"></ul>
         </details>
@@ -338,7 +323,7 @@
     </main>
 
     <footer class="site-footer">
-      <p>Object-Oriented Beings · A dependency-free browser experiment · <a href="attempt0/">Previous attempt (Attempt 0)</a></p>
+      <p>Object-Oriented Beings · A dependency-free browser experiment · <a href="attempt1.html">Previous attempt (Attempt 1)</a></p>
     </footer>
   </body>
 </html>
