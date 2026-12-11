@@ -1,5 +1,5 @@
 import { PhysicsSystem } from "./physics.js";
-import { RuleSystem, orderKey } from "./rules.js";
+import { RuleSystem, orderKey, STORED_FOOD_VITALITY } from "./rules.js";
 
 export const WORLD_BOUNDS = Object.freeze({ width: 1200, height: 700 });
 export const INITIAL_OOB_COUNT = 12;
@@ -8,7 +8,6 @@ export const PERCEPTION_PIXELS_PER_POINT = 60;
 export const MAX_VITALITY = 1000;
 export const TIME_VITALITY_COST = 1;
 
-const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
 const FOOD_DROP_INTERVAL = 100;
 
 const FOOD_CORNERS = ["top left", "top right", "bottom right", "bottom left"];
@@ -105,6 +104,7 @@ function createName() {
 
 const PERIMETER_MARGIN = 46;
 const MINIMUM_STARTING_DISTANCE = 62;
+const STARTING_FOOD_DISTANCE = MINIMUM_STARTING_DISTANCE / 2 - 1;
 
 function perimeterPositionAt(distance) {
   const horizontalLength = WORLD_BOUNDS.width - PERIMETER_MARGIN * 2;
@@ -192,43 +192,56 @@ function scaledStartingPositions(total, bounds) {
   return shuffle(positions);
 }
 
+const defaultRules = ["eat-fresh", "explore"];
+
+function randomRuleOrder(optionalRules) {
+  const depth = randomInteger(1, optionalRules.length);
+  return [...shuffle(optionalRules).slice(0, depth), ...defaultRules];
+}
+
 function* permutations(remaining, prefix = []) {
-  if (!remaining.length) yield prefix;
+  if (prefix.length) yield [...prefix, ...defaultRules];
   for (const rule of remaining) {
     yield* permutations(remaining.filter(id => id !== rule), [...prefix, rule]);
   }
 }
 
 export class Oob {
-  constructor(soul, color, face, position, ruleOrder) {
+  constructor(soul, color, face, position, ruleOrder, parent = null, birthCycle = 0, seed = null) {
+    const traits = parent ?? seed;
+    if (seed?.survivalRecord) this.survivalRecord = { ...seed.survivalRecord };
     this.soul = soul;
     this.ruleOrder = ruleOrder;
+    this.ruleDepth = ruleOrder.length - defaultRules.length;
     this.ruleOrderKey = orderKey(ruleOrder);
-    this.name = createName();
+    this.birthCycle = birthCycle;
+    this.parentSoul = parent?.soul ?? null;
+    this.founderSoul = parent ? parent.founderSoul : soul;
+    this.generation = parent ? parent.generation + 1 : 0;
+    this.offspringCount = 0;
+    this.name = parent ? parent.name + (parent.parentSoul === null ? "" : "c") + parent.offspringCount : (seed?.name ?? createName());
     this.face = face;
     this.backgroundColor = color.value;
     this.foregroundColor = color.foreground;
     this.colorLabel = color.label;
     this.colorHue = color.hue;
     this.age = 0;
-    this.attack = randomInteger(1, 10);
-    this.defense = randomInteger(1, 10);
-    this.movement = randomInteger(1, 10);
-    this.perception = randomInteger(1, 10);
+    this.attack = traits?.attack ?? randomInteger(1, 10);
+    this.defense = traits?.defense ?? randomInteger(1, 10);
+    this.movement = traits?.movement ?? randomInteger(1, 10);
+    this.perception = traits?.perception ?? randomInteger(1, 10);
     this.perceptionRadius = this.perception * PERCEPTION_PIXELS_PER_POINT;
-    this.health = randomInteger(6, 10) * VITALITY_SCALE;
+    this.health = parent ? parent.health * 0.75 : (seed?.startingVitality ?? randomInteger(6, 10) * VITALITY_SCALE);
     this.startingVitality = this.health;
-    this.maxHealth = MAX_VITALITY;
-    this.hungerPoint = randomInteger(0, 100);
+    this.maxHealth = traits?.maxHealth ?? MAX_VITALITY;
+    this.hungerPoint = traits?.hungerPoint ?? randomInteger(0, 100);
+    this.offspringCost = traits?.offspringCost ?? randomInteger(10, 50);
     this.death = null;
     this.storedFood = 0;
-    this.storageCapacity = 5;
+    this.storageCapacity = traits?.storageCapacity ?? 5;
     this.lastAction = "None yet";
     this.lastRule = null;
-    this.ruleCounts = {
-      "eat-fresh": 0, "eat-stored": 0, "store-food": 0, fight: 0,
-      "seek-food": 0, "approach-oob": 0, explore: 0,
-    };
+    this.ruleCounts = Object.fromEntries(ruleOrder.map(id => [id, 0]));
     this.lastMovement = 0;
     this.lifetimeDistance = 0;
     this.heading = Math.random() * Math.PI * 2;
@@ -249,6 +262,10 @@ export class Oob {
 
   get isAlive() {
     return this.health > 0;
+  }
+
+  get offspringVitalityCost() {
+    return this.maxHealth * this.offspringCost / 100;
   }
 
   get isHungry() {
@@ -274,6 +291,8 @@ export class OobWorld {
   constructor() {
     this.bounds = { ...WORLD_BOUNDS };
     this.populationMode = "12";
+    this.livingOrders = null;
+    this.seedWinners = null;
     this.cornerFoodEnabled = false;
     this.foodDrops = 0;
     this.backgroundColor = "#dcebd2";
@@ -289,66 +308,149 @@ export class OobWorld {
     return this.activeOobs;
   }
 
-  reset(mode = this.populationMode) {
-    const ruleIds = [...this.rules.byId.keys()];
-    const exactOrders = mode === "permutes" ? shuffle([...permutations(ruleIds)]) : null;
+  get finished() {
+    return !this.activeOobs.length || this.seedWinners != null;
+  }
+
+  get reachedSeedLimit() {
+    return this.livingOrders !== null && this.livingOrders.size <= 12;
+  }
+
+  recordDeath(oob, cause) {
+    const count = oob.storedFood;
+    oob.death = { cycle: this.cycle, cause, food: count };
+    oob.storedFood = 0;
+    this.physics.bodyGrid?.remove(oob);
+    if (this.livingOrders) {
+      const remaining = this.livingOrders.get(oob.ruleOrderKey) - 1;
+      if (remaining) this.livingOrders.set(oob.ruleOrderKey, remaining);
+      else this.livingOrders.delete(oob.ruleOrderKey);
+    }
+
+    let firstDrop;
+    for (let i = 0; i < count; i++) {
+      const angle = 2 * Math.PI * i / count;
+      const particle = new FoodParticle(this.nextFoodId++, oob.body.x, oob.body.y);
+      const offset = oob.body.radius + particle.radius;
+      particle.x = Math.max(particle.radius, Math.min(this.bounds.width - particle.radius, particle.x + Math.cos(angle) * offset));
+      particle.y = Math.max(particle.radius, Math.min(this.bounds.height - particle.radius, particle.y + Math.sin(angle) * offset));
+      particle.nutrition = STORED_FOOD_VITALITY;
+      this.food.push(particle);
+      this.physics.foodGrid?.update(particle, particle);
+      if (i === 0) firstDrop = particle;
+    }
+    return firstDrop;
+  }
+
+  reset(mode = this.populationMode, { seedSeries = true, seeds = [] } = {}) {
+    const optionalRules = [...this.rules.byId.keys()].filter(id => !defaultRules.includes(id));
+    const exactOrders = mode === "permutes" ? shuffle([...permutations(optionalRules)]) : null;
     const total = exactOrders ? exactOrders.length : Number(mode);
     if (!exactOrders && ![12, 120, 1200].includes(total)) throw new Error("Unknown population size");
+    this.seedWinners = null;
+    this.livingOrders = seedSeries && total >= 120 ? new Map() : null;
+    const bank = seedSeries ? seeds : [];
+    const copies = total === 12 ? 1 : Math.floor(total / 120);
+    const founders = bank.length
+      ? shuffle(Array.from({ length: total }, (_, index) => bank[Math.floor(index / copies)] ?? null))
+      : [];
+    const bankKeys = new Set(bank.map(o => o.ruleOrderKey));
+    const otherOrders = bank.length ? exactOrders?.filter(order => !bankKeys.has(orderKey(order))) : exactOrders;
     this.populationMode = String(mode);
     this.scale = Math.sqrt(total / INITIAL_OOB_COUNT);
     this.initialFoodCount = Math.round(INITIAL_FOOD_COUNT * total / INITIAL_OOB_COUNT);
     this.bounds.width = WORLD_BOUNDS.width * this.scale;
     this.bounds.height = WORLD_BOUNDS.height * this.scale;
-    // Food uses most of the added map extent; its density falls as the world grows.
-    this.foodRadiusX = 118 + 0.45 * (this.bounds.width - WORLD_BOUNDS.width);
-    this.foodRadiusY = 118 + 0.45 * (this.bounds.height - WORLD_BOUNDS.height);
-    this.foodRotation = Math.random() * 2 * Math.PI;
     this.foodDrops = 0;
     this.cycle = 0;
     this.rules.resetStatistics();
     const startingPositions = scaledStartingPositions(total, this.bounds);
     this.oobs = startingPositions.map((position, index) => {
-      return new Oob(
-        index + 1,
-        OOB_COLORS[index % OOB_COLORS.length],
-        OOB_FACES[index % OOB_FACES.length],
-        position,
-        exactOrders ? exactOrders[index] : shuffle(ruleIds),
-      );
+      const seed = founders[index];
+      let order = seed?.ruleOrder.slice() ?? otherOrders?.pop() ?? randomRuleOrder(optionalRules);
+      while (!seed && bankKeys.size && bankKeys.has(orderKey(order))) order = randomRuleOrder(optionalRules);
+      const color = seed ? { value: seed.backgroundColor, foreground: seed.foregroundColor,
+        label: seed.colorLabel, hue: seed.colorHue } : OOB_COLORS[index % OOB_COLORS.length];
+      const oob = new Oob(index + 1, color, seed?.face ?? OOB_FACES[index % OOB_FACES.length],
+        position, order, null, 0, seed);
+      if (this.livingOrders) this.livingOrders.set(oob.ruleOrderKey, (this.livingOrders.get(oob.ruleOrderKey) ?? 0) + 1);
+      return oob;
     });
     this.activeOobs = this.oobs.slice();
-    this.food = Array.from(
-      { length: this.initialFoodCount },
-      (_, index) => this.createFoodParticle(index + 1),
-    );
+    this.food = this.createStartingFood(startingPositions);
+    this.nextFoodId = this.initialFoodCount + 1;
     this.physics.indexWorld(this.oobs, this.food);
     this.physics.settleBodies(this.oobs);
   }
 
-  createFoodParticle(id) {
-    const centerX = this.bounds.width / 2;
-    const centerY = this.bounds.height / 2;
-    let angle, distance;
-    if (this.scale === 1) {
-      angle = Math.random() * Math.PI * 2;
-      distance = Math.sqrt(Math.random());
-    } else {
-      // Equal-area radial bands and a rotated spiral keep large fields evenly spread.
-      distance = Math.sqrt((id - 1 + Math.random()) / this.initialFoodCount);
-      angle = this.foodRotation + id * GOLDEN_ANGLE + (Math.random() - 0.5) * 0.4 / Math.sqrt(id);
+  createOffspring(parent) {
+    parent.takeDamage(parent.offspringVitalityCost);
+    parent.offspringCount++;
+    const radius = parent.body.radius;
+    const angle = Math.random() * Math.PI * 2;
+    const dx = Math.cos(angle) * (2 * radius + 1);
+    const dy = Math.sin(angle) * (2 * radius + 1);
+    const x = parent.body.x + dx, y = parent.body.y + dy;
+    const position = {
+      x: x < radius || x > this.bounds.width - radius ? parent.body.x - dx : x,
+      y: y < radius || y > this.bounds.height - radius ? parent.body.y - dy : y,
+    };
+    const color = { value: parent.backgroundColor, foreground: parent.foregroundColor,
+      label: parent.colorLabel, hue: parent.colorHue };
+    const child = new Oob(this.oobs.length + 1, color, parent.face, position,
+      [...parent.ruleOrder], parent, this.cycle);
+    if (!parent.isAlive) {
+      this.recordDeath(parent, "Spent remaining vitality on offspring");
+      child.death = { cycle: this.cycle, cause: "Born with zero vitality", food: 0 };
     }
-    return new FoodParticle(
-      id,
-      centerX + Math.cos(angle) * distance * this.foodRadiusX,
-      centerY + Math.sin(angle) * distance * this.foodRadiusY,
-    );
+    if (child.isAlive && this.livingOrders) this.livingOrders.set(child.ruleOrderKey, this.livingOrders.get(child.ruleOrderKey) + 1);
+    this.oobs.push(child);
+    this.activeOobs.push(child);
+    if (!this.physics.bodyGrid && this.oobs.length > 12) this.physics.indexWorld(this.oobs, this.food);
+    else if (child.isAlive) this.physics.bodyGrid?.update(child, child.body);
+    return child;
+  }
+
+  createStartingFood(positions) {
+    const { width, height } = this.bounds;
+    let insetFraction = 0;
+    const food = positions.map(({ x, y }, index) => {
+      // Founders are at least two food distances apart, so another founder's
+      // particle cannot be closer than the one placed directly inward here.
+      const dx = width / 2 - x;
+      const dy = height / 2 - y;
+      const step = STARTING_FOOD_DISTANCE / Math.hypot(dx, dy);
+      // Inset all four edges proportionally to preserve the map's aspect ratio.
+      // For each founder, at least one edge must clear it by the food distance.
+      const clearance = Math.min(
+        (Math.min(x, width - x) + STARTING_FOOD_DISTANCE) / width,
+        (Math.min(y, height - y) + STARTING_FOOD_DISTANCE) / height,
+      );
+      insetFraction = Math.max(insetFraction, clearance);
+      return new FoodParticle(index + 1, x + dx * step, y + dy * step);
+    });
+
+    const remaining = this.initialFoodCount - food.length;
+    const columns = Math.ceil(Math.sqrt(remaining * width / height));
+    const rows = Math.ceil(remaining / columns);
+    const fieldScale = 1 - 2 * insetFraction;
+    for (let row = 0; row < rows; row++) {
+      const inRow = Math.min(columns, remaining - row * columns);
+      for (let col = 0; col < inRow; col++) {
+        const u = (col + Math.random()) / inRow;
+        const v = (row + Math.random()) / rows;
+        food.push(new FoodParticle(food.length + 1,
+          width * (insetFraction + u * fieldScale),
+          height * (insetFraction + v * fieldScale)));
+      }
+    }
+    return food;
   }
 
   depositCornerFood() {
     const dropIndex = this.foodDrops++;
     const corner = FOOD_CORNERS[dropIndex % FOOD_CORNERS.length];
     const count = Math.round(this.initialFoodCount * 0.1);
-    const firstId = this.initialFoodCount + dropIndex * count + 1;
     const spanX = 108 + 0.3 * (this.bounds.width - WORLD_BOUNDS.width);
     const spanY = 108 + 0.3 * (this.bounds.height - WORLD_BOUNDS.height);
     const columns = Math.ceil(Math.sqrt(count * spanX / spanY));
@@ -363,7 +465,7 @@ export class OobWorld {
       }
       const x = corner.endsWith("right") ? this.bounds.width - xInset : xInset;
       const y = corner.startsWith("bottom") ? this.bounds.height - yInset : yInset;
-      const particle = new FoodParticle(firstId + i, x, y);
+      const particle = new FoodParticle(this.nextFoodId++, x, y);
       this.food.push(particle);
       this.physics.foodGrid?.update(particle, particle);
     }
@@ -463,14 +565,15 @@ export class OobWorld {
       x: Math.cos(oob.heading) * oob.movement,
       y: Math.sin(oob.heading) * oob.movement,
     };
-    oob.lastMovement = this.physics.moveOob(oob, movement, this.oobs);
+    oob.lastMovement = this.physics.moveOob(oob, movement, this.activeOobs);
     oob.lifetimeDistance += oob.lastMovement;
   }
 
-  runCycle() {
+  runCycle(collectEvents = true) {
     const events = [];
     const activeOobs = this.livingOobs;
 
+    if (this.seedWinners) return { completed: false, events };
     if (activeOobs.length === 0) {
       return {
         completed: false,
@@ -484,44 +587,61 @@ export class OobWorld {
     }
 
     this.cycle += 1;
-    if (this.cornerFoodEnabled && this.cycle % FOOD_DROP_INTERVAL === 0) events.push(this.depositCornerFood());
+    if (this.cornerFoodEnabled && this.cycle % FOOD_DROP_INTERVAL === 0) {
+      const drop = this.depositCornerFood();
+      if (collectEvents) events.push(drop);
+    }
     for (const oob of activeOobs) {
+      oob.age += 1;
       oob.body.velocity.x = 0;
       oob.body.velocity.y = 0;
     }
 
     for (const oob of activeOobs) {
       oob.takeDamage(TIME_VITALITY_COST);
-      oob.age += 1;
 
       if (!oob.isAlive) {
-        oob.death = { cycle: this.cycle, cause: "Vitality exhausted by time", food: oob.storedFood };
+        this.recordDeath(oob, "Vitality exhausted by time");
         oob.lastAction = "Vitality exhausted by time";
         oob.lastRule = "time-vitality";
-        events.push({
+        if (collectEvents) events.push({
           action: "system",
           rule: "time-vitality",
           message: oob.name + " goes dormant as its vitality runs out.",
         });
+        if (this.reachedSeedLimit) break;
       }
     }
 
     for (const oob of shuffle(activeOobs.filter((oob) => oob.isAlive))) {
+      if (this.reachedSeedLimit) break;
       if (!oob.isAlive) {
         continue;
       }
 
-      const perception = oob.ruleOrder[0] === "explore" ? null : this.physics.perceive(oob, this.oobs, this.food);
+      const perception = this.physics.perceive(oob, activeOobs, this.food);
       const outcome = this.rules.execute({
         oob,
         perception,
         world: this,
       });
 
-      if (outcome?.message) events.push(outcome);
+      if (collectEvents && outcome?.message) events.push(outcome);
     }
 
     this.activeOobs = activeOobs.filter(oob => oob.isAlive);
+    if (this.reachedSeedLimit) {
+      const winners = new Map();
+      for (const oob of this.activeOobs) {
+        const other = winners.get(oob.ruleOrderKey);
+        if (!other || oob.age > other.age || (oob.age === other.age && oob.soul < other.soul)) {
+          winners.set(oob.ruleOrderKey, oob);
+        }
+      }
+      this.seedWinners = [...winners.values()];
+      if (collectEvents) events.push({action: "system", message: "Seed series complete: " + this.activeOobs.length +
+        " living Oobs represent " + winners.size + " rule orders."});
+    }
     this.physics.settleBodies(this.activeOobs);
     return { completed: true, events };
   }

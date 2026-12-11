@@ -1,6 +1,6 @@
 export const RULE_WORDS = Object.freeze({
   "eat-fresh": "Eat touching food", "eat-stored": "Eat stored food", "store-food": "Store",
-  fight: "Fight", "seek-food": "Seek food", "approach-oob": "Approach Oob", explore: "Explore",
+  offspring: "Create offspring", fight: "Fight", "seek-food": "Seek food", "approach-oob": "Approach Oob", explore: "Explore",
 });
 
 export function orderKey(order) {
@@ -12,11 +12,43 @@ export const ACTION_TYPES = Object.freeze({
   STORE: "store",
   FIGHT: "fight",
   MOVE: "move",
+  OFFSPRING: "offspring",
 });
 
-const STORED_FOOD_VITALITY = 200;
+export const STORED_FOOD_VITALITY = 200;
 const FIGHT_DAMAGE = 200;
 const FIGHT_RECOIL = 100;
+
+export function describeRule(id, oob) {
+  const hungry = `At least ${oob.hungerPoint}% of maximum vitality must be empty (${oob.maxHealth * (100 - oob.hungerPoint) / 100} vitality or less).`;
+  const food = "a food particle on the ground";
+  switch (id) {
+    case "eat-fresh":
+      return [`${hungry} The Oob must also be touching ${food}.`,
+        `Consumes one item. Fresh food restores up to 300 vitality. Food dropped at death restores up to ${STORED_FOOD_VITALITY}. Vitality is capped at ${oob.maxHealth}.`];
+    case "eat-stored":
+      return [`${hungry} The Oob needs at least one stored item and must be clear of all touching food, including dropped food.`,
+        `Consumes one item from its own storage and restores up to ${STORED_FOOD_VITALITY} vitality, capped at ${oob.maxHealth}.`];
+    case "store-food":
+      return [`The Oob is touching ${food} and holds fewer than ${oob.storageCapacity} items. Any hunger level qualifies.`,
+        "Transfers one item into storage. Vitality stays the same."];
+    case "fight":
+      return ["Another living Oob is touching this one. Contact allows a gap of up to 1.5 pixels between body edges.",
+        `Targets the touching Oob with the lowest current vitality. This Oob adds a random 1–4 to its attack of ${oob.attack}. The target independently adds 1–4 to its defense. A higher attack total deals ${FIGHT_DAMAGE} damage. A tie or higher defense costs the attacker ${FIGHT_RECOIL} vitality. If one goes dormant carrying food, the survivor immediately eats one item if hungry, or stores one if it has the Store rule and room.`];
+    case "offspring":
+      return [`Current vitality must cover ${oob.offspringCost}% of maximum vitality, a cost of ${oob.maxHealth * oob.offspringCost / 100} for this Oob.`,
+        "Pays the cost, then creates a nearby clone with 75% of the parent’s remaining vitality. The clone inherits the parent’s traits and rule order, starts with empty storage, and first acts next cycle. Spending exactly the remaining vitality leaves both dormant."];
+    case "seek-food":
+      return [`The center of ${food} is within this Oob’s ${oob.perceptionRadius}-pixel perception radius. Hunger and available storage do not affect eligibility.`,
+        `Aims at the nearest such source and attempts a ${oob.movement}-pixel step with slight random variation. Eating or storing the food requires a separate rule selection.`];
+    case "approach-oob":
+      return [`Another living Oob’s center is within this Oob’s ${oob.perceptionRadius}-pixel perception radius.`,
+        `Aims at the nearest living Oob and attempts a ${oob.movement}-pixel step with slight random variation. Attacking requires contact and a separate Fight selection.`];
+    case "explore":
+      return ["Always applies when reached. Any rule below Explore is skipped on a normal turn.",
+        `Chooses the farthest of 10 random map points and attempts a ${oob.movement}-pixel step toward it. It keeps the destination until it gets within one body radius plus one step, the travel allowance expires, or it makes little progress three times in succession.`];
+  }
+}
 
 function randomInteger(minimum, maximum) {
   return Math.floor(Math.random() * (maximum - minimum + 1)) + minimum;
@@ -24,34 +56,29 @@ function randomInteger(minimum, maximum) {
 
 function takeTouchingFood({ oob, perception, world }, eat) {
   const food = perception.touchingFood[0];
-  const source = food.owner ? "food from " + food.owner.name : "touching food";
-  if (food.owner) {
-    food.owner.storedFood -= 1;
-  } else {
-    world.removeFood(food.id);
-  }
+  world.removeFood(food.id);
 
   if (eat) {
-    const nutrition = food.owner ? STORED_FOOD_VITALITY : food.nutrition;
-    const restored = Math.min(nutrition, oob.maxHealth - oob.health);
+    const restored = Math.min(food.nutrition, oob.maxHealth - oob.health);
     oob.health += restored;
-    return oob.name + " eats " + source + " and restores " + restored + " vitality.";
+    return oob.name + " eats touching food and restores " + restored + " vitality.";
   }
   oob.storedFood += 1;
-  return oob.name + " stores " + source + " (" + oob.storedFood + "/" + oob.storageCapacity + ").";
+  return oob.name + " stores touching food (" + oob.storedFood + "/" + oob.storageCapacity + ").";
 }
 
 function finishFight(winner, defeated, world, message) {
-  defeated.death = { cycle: world.cycle, cause: message, food: defeated.storedFood };
-  if (defeated.storedFood === 0 || (!winner.isHungry && winner.storedFood >= winner.storageCapacity)) {
+  const firstDrop = world.recordDeath(defeated, message);
+  const canStore = winner.ruleOrder.includes("store-food") && winner.storedFood < winner.storageCapacity;
+  if (!firstDrop || (!winner.isHungry && !canStore)) {
     return message;
   }
   // Resolve the winner's first pickup before another Oob can take a turn.
   const pickup = world.rules.execute({
     oob: winner,
-    perception: { touchingFood: [{ owner: defeated }], touchingOobs: [] },
+    perception: { touchingFood: [firstDrop], touchingOobs: [] },
     world,
-  }, ["eat-fresh", "store-food"]);
+  }, ["eat-fresh", "store-food"].filter(id => winner.ruleOrder.includes(id)));
   return pickup ? message + " " + pickup.message : message;
 }
 
@@ -126,6 +153,16 @@ function createRules() {
               " vitality."
           : finishFight(target, oob, world,
               target.name + " blocks the attack. " + oob.name + " goes dormant from recoil.");
+      },
+    },
+    {
+      id: "offspring",
+      action: ACTION_TYPES.OFFSPRING,
+      label: "Created offspring",
+      applies: ({ oob }) => oob.health >= oob.offspringVitalityCost,
+      execute: ({ oob, world }) => {
+        const child = world.createOffspring(oob);
+        return oob.name + " spends " + oob.offspringVitalityCost + " vitality to create " + child.name + ".";
       },
     },
     {

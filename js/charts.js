@@ -8,6 +8,9 @@ const metrics = {
   health: ["Vitality", o => o.health],
   storedFood: ["Food storage", o => o.storedFood],
   hungerPoint: ["Hunger Point (%)", o => o.hungerPoint],
+  ruleDepth: ["Rule depth", o => o.ruleDepth],
+  offspringCost: ["Offspring cost (%)", o => o.offspringCost],
+  offspringCount: ["Offspring created", o => o.offspringCount],
   attack: ["Attack", o => o.attack],
   defense: ["Defense", o => o.defense],
   movement: ["Movement (px/cycle)", o => o.movement],
@@ -28,6 +31,10 @@ function addPoint(points, cycle, value) {
     points.pop();
   }
   points.push([cycle, value]);
+}
+
+function newSeries(oob) {
+  return { oob, health: [], storedFood: [], foodChanges: [], lastFood: 0 };
 }
 
 export class OobCharts {
@@ -67,15 +74,17 @@ export class OobCharts {
         item.tabIndex = active ? 0 : -1;
         document.getElementById(item.getAttribute("aria-controls")).hidden = !active;
       }
+      this.summary.hidden = tab.id === "quants-tab";
       this.draw();
     };
     for (const [index, tab] of tabs.entries()) {
       tab.addEventListener("click", () => activate(tab));
       tab.addEventListener("keydown", event => {
         let next;
-        if (["ArrowRight", "ArrowLeft", "ArrowDown", "ArrowUp"].includes(event.key)) next = tabs[1 - index];
+        if (["ArrowRight", "ArrowDown"].includes(event.key)) next = tabs[(index + 1) % tabs.length];
+        if (["ArrowLeft", "ArrowUp"].includes(event.key)) next = tabs[(index + tabs.length - 1) % tabs.length];
         if (event.key === "Home") next = tabs[0];
-        if (event.key === "End") next = tabs[1];
+        if (event.key === "End") next = tabs.at(-1);
         if (!next) return;
         event.preventDefault();
         activate(next);
@@ -120,7 +129,7 @@ export class OobCharts {
   }
 
   reset() {
-    this.series = this.world.oobs.map(oob => ({ oob, health: [], storedFood: [], foodChanges: [], lastFood: 0 }));
+    this.series = this.world.oobs.map(newSeries);
     this.livingCounts = orderCounts(this.world.oobs);
     this.recording = new Set(this.series);
     this.filter([]);
@@ -133,15 +142,16 @@ export class OobCharts {
     const key = words.join(" > ");
     this.filtered = this.series.filter(({oob}) => !key || oob.ruleOrderKey === key || oob.ruleOrderKey.startsWith(key + " > "));
     this.included = new Set(this.filtered);
-    this.populationLine = [[0, this.filtered.length]];
+    this.populationLine = [[0, this.filtered.filter(({oob}) => !oob.birthCycle).length]];
     this.foodLine = [[0, 0]];
-    if (this.world.oobs.length > 12) {
-      const deaths = new Map(), food = new Map();
+    {
+      const population = new Map(), food = new Map();
       for (const {oob, foodChanges} of this.filtered) {
-        if (oob.death) deaths.set(oob.death.cycle, (deaths.get(oob.death.cycle) ?? 0) - 1);
+        if (oob.birthCycle) population.set(oob.birthCycle, (population.get(oob.birthCycle) ?? 0) + 1);
+        if (oob.death) population.set(oob.death.cycle, (population.get(oob.death.cycle) ?? 0) - 1);
         for (const [cycle, delta] of foodChanges) food.set(cycle, (food.get(cycle) ?? 0) + delta);
       }
-      for (const [changes, line] of [[deaths, this.populationLine], [food, this.foodLine]]) {
+      for (const [changes, line] of [[population, this.populationLine], [food, this.foodLine]]) {
         for (const [cycle, delta] of [...changes].sort(([a], [b]) => a - b)) {
           if (delta) line.push([cycle, line.at(-1)[1] + delta]);
         }
@@ -194,18 +204,31 @@ export class OobCharts {
   }
 
   record() {
-    let foodDelta = 0, deaths = 0;
+    let foodDelta = 0, populationDelta = 0;
+    for (let i = this.series.length; i < this.world.oobs.length; i++) {
+      const oob = this.world.oobs[i];
+      const series = newSeries(oob);
+      this.series.push(series);
+      this.recording.add(series);
+      this.livingCounts[oob.ruleOrderKey]++;
+      if (this.included.has(this.series[oob.parentSoul - 1])) {
+        this.filtered.push(series);
+        this.included.add(series);
+        populationDelta++;
+      }
+      this.facetsDirty = true;
+      this.groupDirty = true;
+    }
     for (const series of this.recording) {
       const { oob } = series;
-      if (this.world.oobs.length > 12) {
-        const delta = oob.storedFood - series.lastFood;
-        if (delta) series.foodChanges.push([this.world.cycle, delta]);
-        series.lastFood = oob.storedFood;
-        if (this.included.has(series)) {
-          foodDelta += delta;
-          if (oob.death?.cycle === this.world.cycle) deaths++;
-        }
-      } else {
+      const delta = oob.storedFood - series.lastFood;
+      if (delta) series.foodChanges.push([this.world.cycle, delta]);
+      series.lastFood = oob.storedFood;
+      if (this.included.has(series)) {
+        foodDelta += delta;
+        if (oob.death?.cycle === this.world.cycle) populationDelta--;
+      }
+      if (!this.aggregate) {
         if (!oob.death || oob.death.cycle === this.world.cycle) {
           addPoint(series.health, this.world.cycle, oob.health);
         }
@@ -218,7 +241,7 @@ export class OobCharts {
       }
       if (oob.death && !oob.storedFood) this.recording.delete(series);
     }
-    if (deaths) this.populationLine.push([this.world.cycle, this.populationLine.at(-1)[1] - deaths]);
+    if (populationDelta) this.populationLine.push([this.world.cycle, this.populationLine.at(-1)[1] + populationDelta]);
     if (foodDelta) this.foodLine.push([this.world.cycle, this.foodLine.at(-1)[1] + foodDelta]);
   }
 
@@ -252,6 +275,12 @@ export class OobCharts {
 
   draw() {
     if (!this.series || !this.panel.open) return;
+    if (this.groupDirty) {
+      this.groupDirty = false;
+      this.setOptions();
+      this.showGroup();
+      return;
+    }
     this.renderFacets();
     let living = 0, vitality = 0;
     for (const {oob} of this.filtered) {

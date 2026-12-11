@@ -5,6 +5,7 @@ const categories = {
   "eat-stored": "eating",
   "store-food": "storage",
   fight: "fighting",
+  offspring: "offspring",
   "seek-food": "movement",
   "approach-oob": "movement",
   explore: "movement",
@@ -17,20 +18,26 @@ export function styleRule(element, id) {
   else delete element.dataset.ruleCategory;
 }
 
-export function ruleLabel(word) {
-  const label = document.createElement("span");
+export function ruleLabel(word, interactive = false) {
+  const label = document.createElement(interactive ? "button" : "span");
+  if (interactive) {
+    label.type = "button";
+    label.className = "rule-trigger";
+    label.dataset.ruleInfo = idsByWord.get(word);
+    label.setAttribute("aria-haspopup", "dialog");
+  }
   label.textContent = word;
   styleRule(label, idsByWord.get(word));
   return label;
 }
 
-export function renderOrderKey(element, words) {
+export function renderOrderKey(element, words, interactive = false) {
   const key = words.join(" > ");
   if (element.dataset.orderKey === key) return;
   element.dataset.orderKey = key;
   element.replaceChildren();
   words.forEach((word, index) => {
     if (index) element.append(" > ");
-    element.append(ruleLabel(word));
+    element.append(ruleLabel(word, interactive));
   });
 }

@@ -3,8 +3,19 @@ import { addResult, emptySession, rankRules, variables } from "./session-stats.j
 
 
 
-export function createStatCenter(world, inspectOob) {
+export function createStatCenter(world, inspectOob, refreshReadyWorld) {
   const session = emptySession();
+  const selector = document.querySelector("#seed-mode");
+  const modeError = document.querySelector("#seed-mode-error");
+  let mode = "series";
+  selector.value = mode;
+  let latestSeeds = [];
+  let latestSimulationSeeds = [];
+  function seedSettings() {
+    if (mode === "random") return { seedSeries: false, seeds: [] };
+    const seeds = mode === "survivors" ? session.returningSurvivors.slice() : latestSeeds;
+    return { seedSeries: true, seeds };
+  }
   const panel = document.querySelector("#distribution-panel");
   const group = document.querySelector("#distribution-group");
   const variable = document.querySelector("#distribution-variable");
@@ -54,7 +65,10 @@ export function createStatCenter(world, inspectOob) {
     }));
   }
 
-  function renderBoards() {
+  function renderQuants() {
+    const showSeeds = mode !== "random" && latestSimulationSeeds.length > 0;
+    document.querySelector("#seed-source").textContent = showSeeds
+      ? "Seed representatives from run " + latestSimulationSeeds[0].run : "";
     const rules = rankRules(session.ruleCycles);
     for (const side of ["top", "bottom"]) {
       const ruleList = document.getElementById(side + "-rules");
@@ -65,43 +79,104 @@ export function createStatCenter(world, inspectOob) {
         row.append(label, " · " + cycles.toLocaleString() + " cycles");
         return row;
       }));
-      document.getElementById(side + "-oobs").replaceChildren(...session[side].map(oob => {
-        const row = document.createElement("li");
-        const button = document.createElement("button");
-        button.type = "button";
-        button.className = "text-button";
-        button.textContent = oob.name + " #" + oob.soul + " · Run " + oob.run + " · " + oob.age.toLocaleString() + " cycles";
-        button.onclick = () => inspectOob(oob);
-        row.append(button);
-        return row;
+      const oobs = side === "top" && showSeeds ? latestSimulationSeeds : session[side];
+      document.getElementById(side + "-oobs").replaceChildren(...oobs.map(oob => {
+        const detail = "Run " + oob.run + " · " + oob.age.toLocaleString() + " cycles";
+        return inspectorRow(oob, detail);
       }));
     }
   }
 
-  function record(result) {
-    addResult(session, result);
-    renderBoards();
-    render();
+  function renderSurvivors() {
+    document.getElementById("returning-survivors").replaceChildren(...session.returningSurvivors.map(oob => {
+      const { cycles, runs } = oob.survivalRecord;
+      return inspectorRow(oob, runs.toLocaleString() + " runs survived · " + cycles.toLocaleString() + " cycles");
+    }));
+    document.getElementById("survivor-empty").hidden = session.returningSurvivors.length > 0;
   }
 
+  function inspectorRow(oob, detail) {
+    const row = document.createElement("li");
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "text-button";
+    button.textContent = oob.name + " #" + oob.soul + " · " + detail;
+    button.onclick = () => inspectOob(oob);
+    row.append(button);
+    return row;
+  }
+
+  function record(result, { fromBatch = false } = {}) {
+    const seeds = addResult(session, result, { includeInQuants: !fromBatch });
+    if (seeds.length === 12) latestSeeds = seeds;
+    if (session.returningSurvivors.length === 12) modeError.textContent = "";
+    if (!fromBatch) {
+      if (seeds.length === 12) latestSimulationSeeds = seeds;
+      renderQuants();
+    }
+    renderSurvivors();
+    render();
+    return seeds;
+  }
+
+  const progressBox = document.querySelector("#batch-progress");
+  const cycleBar = document.querySelector("#batch-cycle-bar");
+  const cycleCount = document.querySelector("#batch-cycle-count");
+  const spinner = document.querySelector("#batch-spinner");
+  const cycleHistory = new Map();
   let workers = [];
-  function finish(message) {
+  let seedsAtBatchStart;
+  function finish(message, complete = false) {
+    spinner.hidden = true;
+    if (!complete) progressBox.hidden = true;
     workers.forEach(worker => worker.terminate());
     workers = [];
     buttons.forEach(button => { button.disabled = false; });
     stop.hidden = true;
     status.textContent = message;
+    if (mode !== "random" && latestSeeds !== seedsAtBatchStart) refreshReadyWorld();
   }
 
   function start(size) {
-    const settings = { population: world.populationMode, cornerFoodEnabled: world.cornerFoodEnabled };
-    let dispatched = 0, completed = 0;
+    const batchMode = mode;
+    seedsAtBatchStart = latestSeeds;
+    const settings = { ...seedSettings(), population: world.populationMode, cornerFoodEnabled: world.cornerFoodEnabled };
+    let dispatched = 0, completed = 0, finishedCycles = 0;
+    const activeCycles = new Map();
+    const historyKey = [settings.population, batchMode, settings.cornerFoodEnabled, settings.seeds.length].join("/");
+    if (!cycleHistory.has(historyKey)) cycleHistory.set(historyKey, { runs: 0, cycles: 0 });
+    const history = cycleHistory.get(historyKey);
+
+    function updateCycles() {
+      let processed = finishedCycles;
+      const average = history.runs ? history.cycles / history.runs : 0;
+      let remaining = (size - completed) * average;
+      for (const cycles of activeCycles.values()) {
+        processed += cycles;
+        remaining -= Math.min(cycles, average);
+      }
+      const done = completed === size;
+      remaining = Math.ceil(Math.max(0, remaining));
+      const estimated = remaining > 0 && history.runs > 0;
+      if (done || estimated) {
+        cycleBar.max = Math.max(1, processed + remaining);
+        cycleBar.value = done ? cycleBar.max : processed;
+      } else {
+        cycleBar.removeAttribute("value");
+      }
+      const label = done ? "0 cycles left" : estimated
+        ? "about " + remaining.toLocaleString() + " cycles left" : "estimating cycles left…";
+      cycleCount.textContent = processed.toLocaleString() + " cycles processed · " + label;
+    }
+    progressBox.hidden = false;
+    spinner.hidden = false;
+    updateCycles();
     const progress = () => completed.toLocaleString() + " of " + size.toLocaleString();
     buttons.forEach(button => { button.disabled = true; });
     stop.hidden = false;
     stop.onclick = () => finish("Batch stopped · " + progress() + " completed");
     status.textContent = "Running · " + progress();
-    const poolSize = Math.min(size, 4, Math.max(1, (navigator.hardwareConcurrency || 2) - 1));
+    const poolSize = Math.min(size, settings.seedSeries && settings.population !== "12" ? 1 : 4, Math.max(1, (navigator.hardwareConcurrency || 2) - 1));
     try {
       for (let i = 0; i < poolSize; i++) {
         const worker = new Worker(new URL("./batch-worker.js", import.meta.url), { type: "module" });
@@ -111,11 +186,23 @@ export function createStatCenter(world, inspectOob) {
         };
         worker.onmessage = ({ data }) => {
           if (!workers.includes(worker)) return;
-          record(data);
+          if (data.type === "progress") {
+            activeCycles.set(worker, data.cycles);
+            updateCycles();
+            return;
+          }
+          activeCycles.delete(worker);
+          finishedCycles += data.cycles;
+          history.runs++;
+          history.cycles += data.cycles;
+          const seeds = record(data.result, { fromBatch: true });
+          if (batchMode === "survivors") settings.seeds = session.returningSurvivors.slice();
+          else if (batchMode === "series" && seeds.length === 12) settings.seeds = seeds;
           completed++;
+          updateCycles();
           status.textContent = "Running · " + progress();
           if (completed === size) {
-            finish("Batch complete · " + progress());
+            finish("Batch complete · " + progress(), true);
           } else if (dispatched < size) {
             dispatched++;
             worker.postMessage(settings);
@@ -134,5 +221,16 @@ export function createStatCenter(world, inspectOob) {
   group.addEventListener("change", render);
   variable.addEventListener("change", render);
   render();
-  return { record };
+  selector.addEventListener("change", () => {
+    if (selector.value === "survivors" && session.returningSurvivors.length < 12) {
+      selector.value = mode;
+      modeError.textContent = "Top survivors needs 12 ranked Oobs. Run more cycles in 12 seed series with at least 120 founders first.";
+      return;
+    }
+    mode = selector.value;
+    modeError.textContent = "";
+    renderQuants();
+    refreshReadyWorld();
+  });
+  return { record, seedSettings };
 }

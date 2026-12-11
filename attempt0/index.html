@@ -296,6 +296,26 @@
           <ul id="distribution" aria-label="Oob count and percentage by value"></ul>
         </details>
       </section>
+      <section class="panel changelog" aria-labelledby="changelog-title">
+        <h2 id="changelog-title">Changelog</h2>
+        <p><strong>Attempt 0 · Original simulation</strong></p>
+        <h3>Data model</h3>
+        <ul>
+          <li><strong>World.</strong> A 1,200 × 700 field holds the cycle counter, 12 Oobs, 100 starting food particles, a physics system, and one shared set of action rules. Oobs start around the perimeter and food starts near the center.</li>
+          <li><strong>Oob.</strong> Each individual has a numeric ID (“soul”), name, face, colors, and age. Attack, defense, movement, and perception each range from 1 to 10. Movement is measured in pixels per cycle. Each perception point adds 60 pixels of sensing range.</li>
+          <li><strong>Vitality and storage.</strong> Each Oob tracks starting, current, and maximum vitality. Starting vitality ranges from 600 to 1,000 in steps of 100. Hunger Point is the percentage of the 1,000-point maximum that must be empty before eating applies. Storage holds up to five portions.</li>
+          <li><strong>Body and behavior.</strong> A circular body has a position, radius, mass, and velocity. Each Oob also tracks its heading, exploration target, remaining exploration time, stalled turns, last movement, action, and rule. Death records the cycle, cause, and food held.</li>
+          <li><strong>Food.</strong> Each loose particle has an ID, position, radius of 3–5 pixels, and 300 vitality of nutrition. A stored portion restores up to 200 vitality. Food carried at death stays on the body for looting.</li>
+        </ul>
+        <h3>One simulation cycle</h3>
+        <ol>
+          <li>Collect the living Oobs. If none remain, the run is over. Otherwise advance the cycle counter and clear body velocities.</li>
+          <li>Age each living Oob by one cycle and subtract one vitality. Record any deaths before turns begin.</li>
+          <li>Shuffle the survivors and process their turns one at a time. Each senses the world as it stands on its turn and checks four actions in order and takes the first that applies. The order is eat touching food, eat from storage, store touching food, then fight. An Oob defeated earlier in the cycle skips its turn.</li>
+          <li>After its action check, a surviving Oob senses again and moves. It seeks the nearest perceived food, then the nearest perceived living Oob if there is no food in range. With neither in range, it explores toward a waypoint.</li>
+          <li>Settle body collisions and return the cycle’s events. The visible simulation records the timeline and log. The next cycle starts with the surviving Oobs.</li>
+        </ol>
+      </section>
     </main>
 
     <footer class="site-footer">

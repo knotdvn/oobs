@@ -1,8 +1,15 @@
+const generationColors = ["#168343", "#1671ce", "#ec7915", "#a638c2", "#c83559", "#078c92"];
+
+function generationColor(generation) {
+  return generationColors[generation] ?? `hsl(${(generation * 137.508) % 360} 75% 40%)`;
+}
+
 export class GraphicsSystem {
-  constructor(canvas, bounds) {
+  constructor(canvas, bounds, familyKey) {
     this.canvas = canvas;
     this.context = canvas.getContext("2d");
     this.bounds = bounds;
+    this.familyKey = familyKey;
     this.selectedSoul = null;
     this.animationFrame = null;
     this.worldProvider = null;
@@ -51,6 +58,9 @@ export class GraphicsSystem {
 
   setSelected(soul) {
     this.selectedSoul = soul;
+    if (this.animationFrame === null && this.panel.open && this.worldProvider) {
+      this.render(this.worldProvider(), performance.now());
+    }
   }
 
   eventToWorld(event) {
@@ -93,16 +103,68 @@ export class GraphicsSystem {
         context.beginPath();
         context.arc(oob.body.x, oob.body.y, oob.body.radius, 0, Math.PI * 2);
         context.fill();
+        this.drawBirth(context, oob, world.cycle);
       }
       if (selectedOob) this.drawOob(context, selectedOob, true);
-      return;
+    } else {
+      this.drawFood(context, world.food, time);
+      for (const oob of world.oobs) {
+        this.drawOob(context, oob, oob.soul === this.selectedSoul);
+        this.drawBirth(context, oob, world.cycle);
+      }
     }
+    this.drawFamily(context, world, selectedOob);
+  }
 
-    this.drawFood(context, world.food, time);
-
+  drawFamily(context, world, selected) {
+    this.familyKey.hidden = !selected;
+    if (!selected) return;
+    const founder = world.oobs[selected.founderSoul - 1];
+    let deepest = 0;
+    // Keep rings legible even when a large world is scaled down to a phone screen.
+    const pixel = this.bounds.width / Math.max(1, this.canvas.clientWidth);
+    const width = Math.max(4, 2 * pixel);
+    context.save();
     for (const oob of world.oobs) {
-      this.drawOob(context, oob, oob.soul === this.selectedSoul);
+      if (oob.founderSoul !== selected.founderSoul) continue;
+      deepest = Math.max(deepest, oob.generation);
+      context.beginPath();
+      context.arc(oob.body.x, oob.body.y, oob.body.radius + width / 2, 0, 2 * Math.PI);
+      context.lineWidth = width + Math.max(2, pixel);
+      context.strokeStyle = "#fffdf6";
+      context.stroke();
+      context.lineWidth = width;
+      context.strokeStyle = generationColor(oob.generation);
+      context.stroke();
     }
+    context.restore();
+
+    const key = founder.soul + "/" + founder.name + "/" + deepest;
+    if (this.familyKey.dataset.family === key) return;
+    this.familyKey.dataset.family = key;
+    const labels = [];
+    for (let generation = 0; generation <= deepest; generation++) {
+      const label = document.createElement("span");
+      const dot = document.createElement("i");
+      dot.className = "key-dot";
+      dot.style.backgroundColor = generationColor(generation);
+      label.append(dot, generation ? "Generation " + generation : "Original · " + founder.name);
+      labels.push(label);
+    }
+    this.familyKey.replaceChildren(...labels);
+  }
+
+  drawBirth(context, oob, cycle) {
+    const age = cycle - oob.birthCycle;
+    if (oob.parentSoul === null || age >= 5) return;
+    context.save();
+    context.strokeStyle = "#77358b";
+    context.globalAlpha = (5 - age) / 5;
+    context.lineWidth = 3;
+    context.beginPath();
+    context.arc(oob.body.x, oob.body.y, oob.body.radius + 4 + age * 2, 0, Math.PI * 2);
+    context.stroke();
+    context.restore();
   }
 
   drawEnvironment(context, world) {
@@ -137,12 +199,6 @@ export class GraphicsSystem {
       context.stroke();
     }
 
-    context.strokeStyle = "rgba(23, 23, 19, 0.24)";
-    context.setLineDash([7, 9]);
-    context.lineWidth = 2;
-    context.beginPath();
-    context.ellipse(centerX, centerY, world.foodRadiusX + 22, world.foodRadiusY + 22, 0, 0, Math.PI * 2);
-    context.stroke();
     context.restore();
   }
 

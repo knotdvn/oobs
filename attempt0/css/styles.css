@@ -773,3 +773,9 @@ body { isolation: isolate; }
   .attempt-current { grid-column: 2; }
   .attempt-previous { grid-column: 3; justify-self: end; }
 }
+
+.changelog { margin-block: 12px; padding: 12px 16px; }
+.changelog h2, .changelog p { margin: 0 0 .5rem; }
+.changelog h3 { margin: .85rem 0 .35rem; }
+.changelog ul, .changelog ol { margin: .35rem 0; padding-inline-start: 1.5rem; max-width: 90ch; }
+.changelog li + li { margin-top: .4rem; }

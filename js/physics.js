@@ -81,59 +81,50 @@ export class PhysicsSystem {
     if (oobs.length <= 12) return;
     this.bodyGrid = new SpatialGrid(this.bounds, 128);
     this.foodGrid = new SpatialGrid(this.bounds, 256);
-    for (const o of oobs) this.bodyGrid.update(o, o.body);
+    for (const o of oobs) if (o.isAlive) this.bodyGrid.update(o, o.body);
     for (const particle of food) this.foodGrid.update(particle, particle);
   }
 
   perceive(oob, oobs, foodParticles) {
     const body = oob.body;
-    if (this.bodyGrid) {
-      const radius = Math.max(oob.perceptionRadius, body.radius + this.maxRadius + CONTACT_TOLERANCE);
-      oobs = this.bodyGrid.nearby(body, radius);
-      foodParticles = this.foodGrid.nearby(body, radius);
-    }
-    const livingOthers = oobs.filter(
-      (candidate) => candidate !== oob && candidate.isAlive,
-    );
-    const dormantStores = oobs
-      .filter((other) => !other.isAlive && other.storedFood > 0)
-      .map((owner) => ({ ...owner.body, owner }));
-    const foodSources = foodParticles.concat(dormantStores);
-    const perceivedFood = foodSources.filter(
-      (food) => distanceBetween(body, food) <= oob.perceptionRadius,
-    );
-    const perceivedOobs = livingOthers.filter(
-      (other) =>
-        distanceBetween(body, other.body) <= oob.perceptionRadius,
-    );
+    const sight = oob.perceptionRadius;
+    const foodRange = oob.ruleOrder.includes("seek-food") ? sight : 0;
+    const oobRange = oob.ruleOrder.includes("approach-oob") ? sight : 0;
+    const touchingFood = [], touchingOobs = [];
+    let nearestFood = null, nearestOob = null;
+    let foodDistance = Infinity, oobDistance = Infinity;
 
-    return {
-      touchingFood: foodSources.filter((food) => circlesTouch(body, food)),
-      touchingOobs: livingOthers.filter((other) =>
-        circlesTouch(body, other.body),
-      ),
-      nearestFood: this.findNearest(body, perceivedFood),
-      nearestOob: this.findNearest(
-        body,
-        perceivedOobs.map((other) => other.body),
-        perceivedOobs,
-      ),
-    };
-  }
-
-  findNearest(origin, targets, sourceItems = targets) {
-    let nearest = null;
-    let nearestDistance = Number.POSITIVE_INFINITY;
-
-    targets.forEach((target, index) => {
-      const currentDistance = distanceBetween(origin, target);
-      if (currentDistance < nearestDistance) {
-        nearest = sourceItems[index];
-        nearestDistance = currentDistance;
+    const foodSearch = Math.max(foodRange, body.radius + 5 + CONTACT_TOLERANCE);
+    for (const food of this.foodGrid?.nearby(body, foodSearch) ?? foodParticles) {
+      const dx = food.x - body.x, dy = food.y - body.y;
+      const contact = body.radius + food.radius + CONTACT_TOLERANCE;
+      const range = Math.max(contact, foodRange);
+      if (Math.abs(dx) > range || Math.abs(dy) > range) continue;
+      const distance = Math.hypot(dx, dy);
+      if (distance <= contact) touchingFood.push(food);
+      if (distance <= foodRange && distance < foodDistance) {
+        foodDistance = distance;
+        nearestFood = food;
       }
-    });
+    }
 
-    return nearest;
+    if (oobRange || oob.ruleOrder.includes("fight")) {
+      const bodySearch = Math.max(oobRange, body.radius + this.maxRadius + CONTACT_TOLERANCE);
+      for (const other of this.bodyGrid?.nearby(body, bodySearch) ?? oobs) {
+        if (other === oob || !other.isAlive) continue;
+        const dx = other.body.x - body.x, dy = other.body.y - body.y;
+        const contact = body.radius + other.body.radius + CONTACT_TOLERANCE;
+        const range = Math.max(contact, oobRange);
+        if (Math.abs(dx) > range || Math.abs(dy) > range) continue;
+        const distance = Math.hypot(dx, dy);
+        if (distance <= contact) touchingOobs.push(other);
+        if (distance <= oobRange && distance < oobDistance) {
+          oobDistance = distance;
+          nearestOob = other;
+        }
+      }
+    }
+    return { touchingFood, touchingOobs, nearestFood, nearestOob };
   }
 
   moveOob(oob, desiredMovement, allOobs) {
@@ -222,8 +213,9 @@ export class PhysicsSystem {
   resolveBodyCollision(first, second) {
     let deltaX = second.x - first.x;
     let deltaY = second.y - first.y;
-    let distance = Math.hypot(deltaX, deltaY);
     const minimumDistance = first.radius + second.radius;
+    if (Math.abs(deltaX) >= minimumDistance || Math.abs(deltaY) >= minimumDistance) return false;
+    const distance = Math.hypot(deltaX, deltaY);
 
     if (distance >= minimumDistance) {
       return false;

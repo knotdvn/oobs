@@ -1,3 +1,4 @@
+import { describeRule, RULE_WORDS } from "./rules.js";
 import { renderOrderKey, styleRule } from "./rule-labels.js";
 import { createStatCenter } from "./stat-center.js";
 import { summarizeWorld } from "./session-stats.js";
@@ -34,6 +35,8 @@ const elements = {
   inspectorMovement: document.querySelector("#inspector-movement"),
   inspectorPerception: document.querySelector("#inspector-perception"),
   inspectorFood: document.querySelector("#inspector-food"),
+  inspectorOffspringCost: document.querySelector("#inspector-offspring-cost"),
+  inspectorOffspringCount: document.querySelector("#inspector-offspring-count"),
   inspectorAge: document.querySelector("#inspector-age"),
   inspectorMass: document.querySelector("#inspector-mass"),
   inspectorLifetimeDistance: document.querySelector("#inspector-lifetime-distance"),
@@ -51,18 +54,14 @@ for (const badge of elements.worldRuleCounts) {
 }
 
 const world = new OobWorld();
-const graphics = new GraphicsSystem(elements.canvas, world.bounds);
+const graphics = new GraphicsSystem(elements.canvas, world.bounds, document.querySelector("#family-key"));
 const charts = new OobCharts(world, selectOob);
 const cornerFood = document.querySelector("#corner-food");
 cornerFood.checked = world.cornerFoodEnabled;
 cornerFood.addEventListener("change", () => {
   world.cornerFoodEnabled = cornerFood.checked;
 });
-const statCenter = createStatCenter(world, oob => {
-  selectOob(oob);
-  elements.closeInspector.focus({ preventScroll: true });
-  elements.inspector.scrollIntoView({ block: "start" });
-});
+const statCenter = createStatCenter(world, selectOob, refreshReadyWorld);
 const pendingEvents = [];
 let fastForwarding = false;
 let selectedSoul = null;
@@ -99,7 +98,7 @@ function renderSummary() {
   elements.foodCount.textContent = String(world.food.length);
   for (const badge of elements.worldRuleCounts) {
     const key = badge.dataset.worldRule;
-    badge.textContent = String(world.oobs.reduce((sum, oob) => sum + oob.ruleCounts[key], 0));
+    badge.textContent = String(world.oobs.reduce((sum, oob) => sum + (oob.ruleCounts[key] ?? 0), 0));
   }
   elements.canvas.setAttribute(
     "aria-label",
@@ -113,12 +112,28 @@ function renderSummary() {
   );
 }
 
+const ruleInfo = document.querySelector("#rule-info");
+elements.inspector.addEventListener("click", event => {
+  const row = event.target.closest("li");
+  const id = event.target.closest("[data-rule-info]")?.dataset.ruleInfo ??
+    row?.querySelector("[data-inspector-rule]")?.dataset.inspectorRule;
+  if (!id || !inspectedOob) return;
+  const [condition, effect] = describeRule(id, inspectedOob);
+  document.querySelector("#rule-info-title").textContent = RULE_WORDS[id];
+  const position = inspectedOob.ruleOrder.indexOf(id) + 1;
+  document.querySelector("#rule-info-position").textContent =
+    inspectedOob.name + " · Priority " + position + " of " + inspectedOob.ruleOrder.length +
+    ". On its turn, this Oob uses the first applicable rule.";
+  document.querySelector("#rule-info-condition").textContent = condition;
+  document.querySelector("#rule-info-effect").textContent = effect;
+  ruleInfo.showModal();
+});
+
 function renderInspector() {
   const oob = inspectedOob;
-  elements.inspector.hidden = !oob;
   if (!oob) return;
 
-  elements.inspectorFace.textContent = oob.isAlive ? oob.face : "(×_×)";
+  elements.inspectorFace.textContent = oob.health > 0 ? oob.face : "(×_×)";
   elements.inspectorFace.style.setProperty(
     "--oob-color",
     oob.backgroundColor,
@@ -128,14 +143,15 @@ function renderInspector() {
     oob.foregroundColor,
   );
   elements.inspectorSoul.textContent =
-    (oob.run ? "Run " + oob.run + " · " : "") + "Oob #" + oob.soul + (oob.isAlive ? "" : " · Dormant");
+    (oob.run ? "Run " + oob.run + " · " : "") + "Oob #" + oob.soul + (oob.health > 0 ? "" : " · Dormant");
   elements.inspectorName.textContent = oob.name;
-  renderOrderKey(elements.inspectorOrderKey, oob.ruleOrderKey.split(" > "));
+  renderOrderKey(elements.inspectorOrderKey, oob.ruleOrderKey.split(" > "), true);
   for (const badge of elements.inspectorRuleCounts) {
-    badge.textContent = String(oob.ruleCounts[badge.dataset.inspectorRule]);
+    badge.textContent = String(oob.ruleCounts[badge.dataset.inspectorRule] ?? 0);
   }
   elements.inspectorHealth.textContent = oob.health + "/" + oob.maxHealth;
   elements.inspectorStartingVitality.textContent = String(oob.startingVitality);
+  document.querySelector("#inspector-rule-depth").textContent = String(oob.ruleDepth);
   elements.inspectorHungerPoint.textContent = oob.hungerPoint + "% empty";
   elements.inspectorAttack.textContent = String(oob.attack);
   elements.inspectorDefense.textContent = String(oob.defense);
@@ -144,6 +160,8 @@ function renderInspector() {
     oob.perception + " · " + oob.perceptionRadius + " px";
   elements.inspectorFood.textContent =
     oob.storedFood + "/" + oob.storageCapacity;
+  elements.inspectorOffspringCost.textContent = oob.offspringCost + "% of maximum vitality";
+  elements.inspectorOffspringCount.textContent = String(oob.offspringCount);
   elements.inspectorAge.textContent = oob.age + " cycles";
   elements.inspectorMass.textContent = oob.body.mass.toFixed(2);
   elements.inspectorLifetimeDistance.textContent =
@@ -168,6 +186,88 @@ function renderInterface() {
   renderInspector();
 }
 
+const animationPane = elements.canvas.parentElement;
+const environmentPanel = animationPane.closest("details");
+const controlBar = document.querySelector(".control-bar");
+const fullscreenButton = document.querySelector("#simulation-fullscreen");
+const main = controlBar.parentElement;
+const afterCanvas = animationPane.nextElementSibling;
+let panelWasOpen = false;
+let menuTimer;
+let revealTap = false;
+
+function showFullscreenMenu() {
+  animationPane.classList.remove("menu-idle");
+  clearTimeout(menuTimer);
+  menuTimer = setTimeout(() => animationPane.classList.add("menu-idle"), 2500);
+}
+
+function leaveFullscreenLayout() {
+  if (!animationPane.classList.contains("animation-fullscreen")) return;
+  clearTimeout(menuTimer);
+  revealTap = false;
+  main.inert = false;
+  animationPane.classList.remove("animation-fullscreen", "menu-idle");
+  main.prepend(controlBar);
+  environmentPanel.insertBefore(animationPane, afterCanvas);
+  environmentPanel.open = panelWasOpen;
+  fullscreenButton.textContent = "Full screen";
+  fullscreenButton.setAttribute("aria-pressed", "false");
+  fullscreenButton.focus({ preventScroll: true });
+}
+
+fullscreenButton.addEventListener("click", async () => {
+  if (document.fullscreenElement === animationPane) {
+    await document.exitFullscreen();
+  } else if (animationPane.classList.contains("animation-fullscreen")) {
+    leaveFullscreenLayout();
+  } else {
+    panelWasOpen = environmentPanel.open;
+    environmentPanel.open = true;
+    document.body.append(animationPane);
+    animationPane.prepend(controlBar);
+    main.inert = true;
+    animationPane.classList.add("animation-fullscreen");
+    fullscreenButton.textContent = "Exit full screen";
+    fullscreenButton.setAttribute("aria-pressed", "true");
+    elements.canvas.focus({ preventScroll: true });
+    showFullscreenMenu();
+    if (document.fullscreenEnabled) {
+      try {
+        await animationPane.requestFullscreen();
+      } catch {
+        // Keep the viewport layout in browsers that restrict native fullscreen.
+      }
+    }
+  }
+});
+animationPane.addEventListener("pointerdown", event => {
+  if (!animationPane.classList.contains("animation-fullscreen")) return;
+  revealTap = event.pointerType === "touch" && animationPane.classList.contains("menu-idle") &&
+    !controlBar.contains(event.target);
+  showFullscreenMenu();
+});
+animationPane.addEventListener("pointermove", event => {
+  if (event.pointerType !== "touch" && animationPane.classList.contains("animation-fullscreen")) showFullscreenMenu();
+});
+animationPane.addEventListener("click", event => {
+  if (revealTap) {
+    revealTap = false;
+    event.stopPropagation();
+  }
+}, true);
+animationPane.addEventListener("focusin", () => {
+  if (animationPane.classList.contains("animation-fullscreen")) showFullscreenMenu();
+});
+document.addEventListener("fullscreenchange", () => {
+  if (!document.fullscreenElement) leaveFullscreenLayout();
+});
+document.addEventListener("keydown", event => {
+  if (!animationPane.classList.contains("animation-fullscreen") || document.querySelector("dialog[open]")) return;
+  if (event.key === "Escape" && !document.fullscreenElement) leaveFullscreenLayout();
+  else showFullscreenMenu();
+});
+
 const sidebarToggle = document.querySelector("#sidebar-toggle");
 
 function expandPanel(button, expanded) {
@@ -186,10 +286,13 @@ for (const button of document.querySelectorAll(".pane-toggle, #sidebar-toggle"))
 }
 
 function selectOob(oob) {
-  if (oob) expandPanel(sidebarToggle, true);
   const worldList = document.querySelector(".world-rules");
   worldList.classList.toggle("individual-order", Boolean(oob));
   const order = oob?.ruleOrder ?? [...world.rules.byId.keys()];
+  for (const badge of [...elements.inspectorRuleCounts, ...elements.worldRuleCounts]) {
+    const rule = badge.dataset.inspectorRule ?? badge.dataset.worldRule;
+    badge.closest("li").hidden = !order.includes(rule);
+  }
   for (const rule of order) {
     for (const badge of document.querySelectorAll('[data-inspector-rule="' + rule + '"], [data-world-rule="' + rule + '"]')) {
       const row = badge.closest("li");
@@ -200,6 +303,13 @@ function selectOob(oob) {
   selectedSoul = oob && !oob.run ? oob.soul : null;
   graphics.setSelected(selectedSoul);
   renderInspector();
+  if (oob && !elements.inspector.open) {
+    elements.inspector.showModal();
+    elements.inspector.scrollTop = 0;
+  } else if (!oob && elements.inspector.open) {
+    if (ruleInfo.open) ruleInfo.close();
+    elements.inspector.close();
+  }
 }
 
 function advance() {
@@ -211,9 +321,9 @@ function advance() {
   if (pendingEvents.length > MAX_LOG_ENTRIES) {
     pendingEvents.splice(0, pendingEvents.length - MAX_LOG_ENTRIES);
   }
-  const stillAlive = world.livingOobs.length > 0;
-  if (result.completed && !stillAlive) statCenter.record(summarizeWorld(world));
-  return result.completed && stillAlive;
+  const finished = world.finished;
+  if (result.completed && finished) statCenter.record(summarizeWorld(world));
+  return result.completed && !finished;
 }
 
 function showProgress() {
@@ -228,7 +338,8 @@ function tick() {
   do {
     if (!advance()) {
       stopAutoRun();
-      setStatus("Simulation complete at cycle " + world.cycle);
+      const outcome = world.seedWinners ? " · 12 surviving rule orders" : "";
+      setStatus("Simulation complete at cycle " + world.cycle + outcome);
       return;
     }
   } while (fastForwarding && performance.now() < deadline);
@@ -240,7 +351,7 @@ function tick() {
 }
 
 function startAutoRun() {
-  if (!world.livingOobs.length) return;
+  if (world.finished) return;
   fastForwarding = elements.speed.value === "fastest";
   if (fastForwarding) graphics.stop();
   elements.toggleRun.textContent = "Pause simulation";
@@ -258,8 +369,8 @@ function stopAutoRun() {
   showProgress();
   elements.toggleRun.textContent = "Run simulation";
   elements.toggleRun.setAttribute("aria-pressed", "false");
-  elements.toggleRun.disabled = !world.livingOobs.length;
-  elements.stepCycle.disabled = elements.toggleRun.disabled;
+  elements.toggleRun.disabled = world.finished;
+  elements.stepCycle.disabled = world.finished;
 }
 
 elements.speed.addEventListener("change", () => {
@@ -295,7 +406,7 @@ elements.stepCycle.addEventListener("click", tick);
 
 function resetWorld(mode = world.populationMode) {
   stopAutoRun();
-  world.reset(mode);
+  world.reset(mode, statCenter.seedSettings());
   charts.reset();
   elements.toggleRun.disabled = false;
   elements.stepCycle.disabled = false;
@@ -306,6 +417,9 @@ function resetWorld(mode = world.populationMode) {
   setStatus("World reset");
 }
 
+function refreshReadyWorld() {
+  if (world.cycle === 0 && autoCycleTimer === null) resetWorld();
+}
 elements.resetWorld.addEventListener("click", () => resetWorld());
 const populationButtons = document.querySelectorAll("[data-population]");
 for (const button of populationButtons) {
@@ -323,9 +437,30 @@ elements.clearLog.addEventListener("click", () => {
   setStatus("Log cleared");
 });
 
-elements.closeInspector.addEventListener("click", () => {
-  selectOob(null);
-  elements.canvas.focus();
+function dismissInspector() {
+  inspectedOob = null;
+  elements.inspector.close();
+}
+elements.closeInspector.addEventListener("click", dismissInspector);
+elements.inspector.addEventListener("cancel", event => {
+  event.preventDefault();
+  dismissInspector();
+});
+
+function onInspectorBackdrop(event) {
+  if (event.target !== elements.inspector) return false;
+  const rect = elements.inspector.getBoundingClientRect();
+  return event.clientX < rect.left || event.clientX > rect.right ||
+    event.clientY < rect.top || event.clientY > rect.bottom;
+}
+
+let pressedBackdrop = false;
+elements.inspector.addEventListener("pointerdown", event => {
+  pressedBackdrop = onInspectorBackdrop(event);
+});
+elements.inspector.addEventListener("click", event => {
+  if (pressedBackdrop && onInspectorBackdrop(event)) dismissInspector();
+  pressedBackdrop = false;
 });
 
 elements.canvas.addEventListener("click", (event) => {
@@ -340,17 +475,20 @@ elements.canvas.addEventListener("pointermove", (event) => {
     : "crosshair";
 });
 
-elements.canvas.addEventListener("keydown", (event) => {
+function navigateOobs(event) {
+  if (inspectedOob?.run) return;
   if (event.key === "ArrowRight") {
     event.preventDefault();
     cycleSelection(1);
   } else if (event.key === "ArrowLeft") {
     event.preventDefault();
     cycleSelection(-1);
-  } else if (event.key === "Escape") {
+  } else if (event.key === "Escape" && !elements.inspector.open) {
     selectOob(null);
   }
-});
+}
+elements.canvas.addEventListener("keydown", navigateOobs);
+elements.inspector.addEventListener("keydown", navigateOobs);
 
 document.addEventListener("visibilitychange", () => {
   if (document.hidden && autoCycleTimer !== null && !fastForwarding) {
