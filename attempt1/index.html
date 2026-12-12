@@ -1,0 +1,340 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta
+      name="description"
+      content="Oobs is a tiny, agent-based world with rules, movement, collision physics, and food."
+    >
+    <meta name="theme-color" content="#f3f0e8">
+    <title>Oobs — Attempt 1</title>
+    <link rel="icon" href="assets/oob-mark.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="css/styles.css">
+    <script src="js/app.js" type="module"></script>
+  </head>
+  <body>
+    <nav class="attempt-numbers" aria-label="Oobs attempts">
+      <a class="attempt-number attempt-next" href="../attempt2/" aria-label="Open Attempt 2">2</a>
+      <span class="attempt-number attempt-current" aria-current="page" aria-label="Attempt 1">1</span>
+      <a class="attempt-number attempt-previous" href="../attempt0/" aria-label="Open Attempt 0">0</a>
+    </nav>
+    <a class="skip-link" href="#simulation">Skip to the simulation</a>
+
+    <main id="simulation" aria-label="Oobs simulation">
+      <section class="control-bar" aria-label="Simulation controls">
+        <div class="control-actions">
+          <button
+            class="button button--primary"
+            id="toggle-run"
+            type="button"
+            aria-pressed="false"
+          >
+            Run simulation
+          </button>
+          <button class="button" id="step-cycle" type="button">
+            Step one cycle
+          </button>
+          <button class="button button--quiet" id="reset-world" type="button">
+            Reset world
+          </button>
+          <label class="speed-label">
+            <input id="corner-food" type="checkbox" autocomplete="off"> Corner food deposits
+          </label>
+          <label class="speed-label">Cycle speed
+            <select id="cycle-speed">
+              <option value="640">¼×</option>
+              <option value="320">½×</option>
+              <option value="160" selected>1×</option>
+              <option value="80">2×</option>
+              <option value="40">4×</option>
+              <option value="fastest">Fastest · run to finish</option>
+            </select>
+          </label>
+        </div>
+        <p class="world-status" id="world-status" aria-live="polite">
+          World ready
+        </p>
+      </section>
+
+      <div class="workspace">
+        <div class="environment-column">
+          <details class="panel environment-panel">
+            <summary>Simulation
+              <span class="world-summary">
+                <span>Living <strong id="living-count">12/12</strong></span>
+                <span>Cycle <strong id="cycle-count">0</strong></span>
+                <span>Food <strong id="food-count">100</strong></span>
+              </span>
+            </summary>
+            <div class="canvas-shell">
+              <canvas
+                id="world-canvas"
+                width="1200"
+                height="700"
+                tabindex="0"
+                aria-describedby="canvas-instructions"
+              >
+                This simulation requires a browser with canvas support.
+              </canvas>
+            </div>
+            <footer>
+              <div class="field-footer-row">
+                <p class="canvas-instructions" id="canvas-instructions">
+                  Click an Oob to inspect it, or focus the field and use the arrow keys.
+                </p>
+                <div class="canvas-key">
+                  <span><i class="key-dot key-dot--food"></i> Food</span>
+                  <span><i class="key-dot key-dot--oob"></i> Oob</span>
+                </div>
+              </div>
+              <div class="chart-panel">
+                <div class="timeline-tabs" role="tablist" aria-label="Simulation history">
+                  <button type="button" role="tab" id="chart-title" aria-controls="timeline-content" aria-selected="true">Timeline</button>
+                  <button type="button" role="tab" id="explorer-tab" aria-controls="timeline-order-panel" aria-selected="false" tabindex="-1">Rule order explorer</button>
+                </div>
+                <section role="tabpanel" id="timeline-content" aria-labelledby="chart-title">
+                <header class="panel-header">
+                  <div class="chart-controls">
+                    <label>View <select id="chart-view">
+                      <option value="timeline">Timeline</option><option value="bars">Compare Oobs</option>
+                    </select></label>
+                    <label>Y axis <select id="chart-stat"></select></label>
+                  </div>
+                </header>
+                <div class="chart-scroll">
+                  <div class="chart-plot">
+                    <canvas id="history-chart" role="img" aria-label="Vitality by cycle"></canvas>
+                    <div id="death-markers"></div>
+                  </div>
+                </div>
+                <div id="chart-legend" aria-label="Oob legend"></div>
+                <p id="death-detail" role="status" hidden></p>
+                </section>
+                <section role="tabpanel" id="timeline-order-panel" aria-labelledby="explorer-tab" hidden>
+                  <nav id="timeline-prefix" aria-label="Timeline rule order prefix"></nav>
+                  <p id="timeline-matches"></p>
+                  <div id="timeline-branches" class="control-actions"></div>
+                </section>
+                <p id="timeline-summary"></p>
+              </div>
+            </footer>
+          </details>
+          <button class="sidebar-toggle" id="sidebar-toggle" type="button"
+            aria-controls="right-sidebar" aria-expanded="false">Show sidebar</button>
+        </div>
+
+        <div class="right-rail" id="right-sidebar" hidden>
+          <section
+            class="panel inspector"
+            id="oob-inspector" hidden
+            aria-labelledby="inspector-name"
+          >
+            <header class="inspector-header">
+              <div class="inspector-identity">
+                <span class="inspector-face" id="inspector-face" aria-hidden="true"></span>
+                <div>
+                  <p class="eyebrow" id="inspector-soul">Oob</p>
+                  <h2 id="inspector-name">Inspector</h2>
+                </div>
+              </div>
+              <button
+                class="icon-button"
+                id="close-inspector"
+                type="button"
+                aria-label="Close oob details"
+              >
+                ×
+              </button>
+            </header>
+
+            <div id="inspector-stats">
+              <dl class="oob-stats">
+                <div>
+                  <dt>Vitality</dt>
+                  <dd id="inspector-health">0/1000</dd>
+                </div>
+                <div>
+                  <dt>Starting vitality</dt>
+                  <dd id="inspector-starting-vitality">—</dd>
+                </div>
+                <div>
+                  <dt>Hunger Point</dt>
+                  <dd id="inspector-hunger-point">—</dd>
+                </div>
+                <div>
+                  <dt>Attack</dt>
+                  <dd id="inspector-attack">0</dd>
+                </div>
+                <div>
+                  <dt>Defense</dt>
+                  <dd id="inspector-defense">0</dd>
+                </div>
+                <div>
+                  <dt>Movement</dt>
+                  <dd id="inspector-movement">0 px</dd>
+                </div>
+                <div>
+                  <dt>Perception</dt>
+                  <dd id="inspector-perception">0 · 0 px</dd>
+                </div>
+                <div>
+                  <dt>Stored food</dt>
+                  <dd id="inspector-food">0/5</dd>
+                </div>
+                <div>
+                  <dt>Age</dt>
+                  <dd id="inspector-age">0 cycles</dd>
+                </div>
+                <div>
+                  <dt>Body mass</dt>
+                  <dd id="inspector-mass">0</dd>
+                </div>
+                <div>
+                  <dt>Lifetime distance</dt>
+                  <dd id="inspector-lifetime-distance">0 px</dd>
+                </div>
+                <div class="oob-stats__wide">
+                  <dt>Body color</dt>
+                  <dd class="color-value">
+                    <i id="inspector-color-swatch" aria-hidden="true"></i>
+                    <span id="inspector-color">—</span>
+                  </dd>
+                </div>
+                <div class="oob-stats__wide">
+                  <dt>Rule order key</dt>
+                  <dd id="inspector-order-key"></dd>
+                </div>
+                <div class="oob-stats__wide">
+                  <dt>Last action</dt>
+                  <dd id="inspector-action">None yet</dd>
+                </div>
+              </dl>
+              <h3 class="rule-heading">Rule uses</h3>
+              <ol class="rule-list" aria-label="Rule uses">
+                <li><span>Eat touching food</span><b data-inspector-rule="eat-fresh">0</b></li>
+                <li><span>Eat stored food</span><b data-inspector-rule="eat-stored">0</b></li>
+                <li><span>Store food</span><b data-inspector-rule="store-food">0</b></li>
+                <li><span>Fight</span><b data-inspector-rule="fight">0</b></li>
+                <li><span>Seek food</span><b data-inspector-rule="seek-food">0</b></li>
+                <li><span>Approach an Oob</span><b data-inspector-rule="approach-oob">0</b></li>
+                <li><span>Explore</span><b data-inspector-rule="explore">0</b></li>
+              </ol>
+            </div>
+          </section>
+
+          <section id="rule-panel" class="panel rulebook" aria-labelledby="rules-title">
+            <header class="rail-header rail-header--split">
+              <div>
+                <p class="eyebrow">Decision maker</p>
+                <h2 id="rules-title">Rule order</h2>
+
+              </div>
+              <button class="pane-toggle" type="button" aria-label="Rule order"
+                aria-controls="rule-body" aria-expanded="false">+</button>
+            </header>
+            <div id="rule-body" hidden>
+              <p class="rule-count-key">Each Oob checks its own rule order. Select one to see its priority. Each yellow number counts how many times all Oobs have used that rule since reset.</p>
+              <ol class="rule-list world-rules" aria-labelledby="rules-title">
+                <li>
+                  <span><strong>Eat</strong> touching food when hungry</span>
+                  <b id="eat-rule-count" data-world-rule="eat-fresh">0</b>
+                </li>
+                <li>
+                  <span><strong>Eat</strong> stored food when hungry and away from other food</span>
+                  <b id="eat-stored-rule-count" data-world-rule="eat-stored">0</b>
+                </li>
+                <li>
+                  <span><strong>Store</strong> touching food for later</span>
+                  <b id="store-rule-count" data-world-rule="store-food">0</b>
+                </li>
+                <li>
+                  <span><strong>Fight</strong> a colliding oob</span>
+                  <b id="fight-rule-count" data-world-rule="fight">0</b>
+                </li>
+                <li><span><strong>Seek food.</strong> Approach the nearest food source in range, including food held by a dormant Oob. Oobs seek food at any hunger level.</span><b data-world-rule="seek-food">0</b></li>
+                <li><span><strong>Approach an Oob.</strong> Head toward the nearest living Oob in range.</span><b data-world-rule="approach-oob">0</b></li>
+                <li><span><strong>Explore.</strong> Always applicable. Follow a distant waypoint. Pick a new one on arrival, when its allotted time runs out, or after three stalled exploration turns.</span><b data-world-rule="explore">0</b></li>
+              </ol>
+            </div>
+          </section>
+
+          <aside id="log-panel" class="panel log-panel" aria-labelledby="log-title">
+            <header class="rail-header rail-header--split">
+              <div>
+                <p class="eyebrow">Field notes</p>
+                <h2 id="log-title">World log</h2>
+              </div>
+              <button class="pane-toggle" type="button" aria-label="World log"
+                aria-controls="log-body" aria-expanded="false">+</button>
+            </header>
+            <div id="log-body" hidden>
+              <button class="text-button" id="clear-log" type="button">
+                Clear
+              </button>
+            <ol
+              class="event-log"
+              id="event-log"
+              aria-live="polite"
+              aria-relevant="additions"
+            ></ol>
+            </div>
+          </aside>
+        </div>
+      </div>
+      <section class="panel session-panel" aria-labelledby="session-heading">
+        <h2 id="session-heading">Stats tracker</h2>
+        <p id="session-total"></p>
+        <fieldset class="population-controls">
+          <legend>World population</legend>
+          <button type="button" class="button" data-population="12" aria-pressed="true">12 Oobs</button>
+          <button type="button" class="button" data-population="120" aria-pressed="false">120 Oobs</button>
+          <button type="button" class="button" data-population="1200" aria-pressed="false">1,200 Oobs</button>
+          <button type="button" class="button" data-population="permutes" aria-pressed="false">Permutes · 5,040</button>
+          <p>Changing population starts a fresh world and sets the size for new batches.</p>
+        </fieldset>
+        <div class="control-actions" aria-label="Batch simulations">
+          <button class="button" data-batch="10">Run 10</button>
+          <button class="button" data-batch="100">Run 100</button>
+          <button class="button" data-batch="1000">Run 1,000</button>
+          <button class="button" data-batch="10000">Run 10,000</button>
+          <button class="button" id="batch-stop" hidden>Stop batch</button>
+        </div>
+        <p id="batch-status" role="status"></p>
+        <p>Rankings use completed simulations in this session. Rule scores add the lifespans of every Oob with that exact order.</p>
+        <div class="leaderboards">
+          <section><h3>Top Rules</h3><ol id="top-rules"></ol></section>
+          <section><h3>Bottom Rules</h3><ol id="bottom-rules"></ol></section>
+          <section><h3>Top Oobs</h3><ol id="top-oobs"></ol></section>
+          <section><h3>Bottom Oobs</h3><ol id="bottom-oobs"></ol></section>
+        </div>
+        <details id="distribution-panel">
+          <summary>Survival distributions</summary>
+          <div class="chart-controls">
+            <label>Group <select id="distribution-group">
+              <option value="longest">Longest surviving Oobs</option>
+              <option value="first">First Oobs to die</option>
+            </select></label>
+            <label>Variable <select id="distribution-variable"></select></label>
+          </div>
+          <p id="distribution-samples"></p>
+          <ul id="distribution" aria-label="Oob count and percentage by value"></ul>
+        </details>
+      </section>
+      <section class="panel changelog" aria-labelledby="changelog-title">
+        <h2 id="changelog-title">Changelog</h2>
+        <p><strong>Attempt 1 · Changes from Attempt 0</strong></p>
+        <ul>
+          <li><strong>Individual decisions.</strong> Each Oob gets its own shuffled order of seven rules. Eating, storing, fighting, seeking food, approaching an Oob, and exploring compete for the same turn. The first applicable rule wins.</li>
+          <li><strong>Larger worlds.</strong> Added 120 and 1,200 founders and a Permutes world with all 5,040 seven-rule orders. Map area and food supply scale with population. Optional deposits add 10% of starting food every 100 cycles, rotating clockwise through the corners.</li>
+          <li><strong>Movement and inspection.</strong> Living Oobs can pass through dormant bodies and loot their stores. The inspector shows starting vitality, lifetime distance, rule order, and individual rule-use counts.</li>
+          <li><strong>Timeline and rankings.</strong> Larger worlds chart population and total stored food. The Rule order explorer filters by shared rule prefixes. The Stats tracker ranks Oobs and rule orders, tracks eating behavior, and starts a fresh session on page load.</li>
+        </ul>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <p>Object-Oriented Beings · A dependency-free browser experiment · <a href="../attempt0/">Previous attempt (Attempt 0)</a> · <a href="../attempt2/">Next attempt (Attempt 2)</a></p>
+    </footer>
+  </body>
+</html>

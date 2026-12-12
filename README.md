@@ -1,6 +1,6 @@
 # Oobs
 
-The homepage runs Attempt 4. [Attempt 3](attempt3/) contains the previous simulation and its assets. Earlier versions are available at [Attempt 2](attempt2/), [Attempt 1](attempt1.html) and [Attempt 0](attempt0/).
+The homepage runs Attempt 4. [Attempt 3](attempt3/) contains the previous simulation and its assets. Earlier versions are available at [Attempt 2](attempt2/), [Attempt 1](attempt1/) and [Attempt 0](attempt0/).
 
 Oobs is a dependency-free browser simulation of small autonomous beings living
 inside a shared 2D environment. Each Oob perceives, explores, moves, collides,
