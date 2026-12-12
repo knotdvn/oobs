@@ -1,5 +1,6 @@
+import { OobWorld, OOB_COLORS } from "./simulation.js";
 import { renderOrderKey } from "./rule-labels.js";
-import { addResult, emptySession, rankRules, variables } from "./session-stats.js";
+import { addResult, emptySession, rankRules, updateSurvivorBoard, variables } from "./session-stats.js";
 
 
 
@@ -54,6 +55,17 @@ export function createStatCenter(world, inspectOob, refreshReadyWorld) {
       const row = document.createElement("li");
       const name = document.createElement("span");
       name.textContent = bin ? value + "–" + (Number(value) + bin - 1) : value;
+      if (variable.value === "color") {
+        const color = OOB_COLORS.find(item => item.label === value);
+        if (color) {
+          name.className = "distribution-color";
+          name.style.backgroundColor = color.value;
+          name.textContent = "";
+          name.setAttribute("role", "img");
+          name.setAttribute("aria-label", color.label);
+          name.title = color.label;
+        }
+      }
       const track = document.createElement("span");
       const bar = document.createElement("i");
       bar.style.width = (100 * n / peak) + "%";
@@ -88,7 +100,7 @@ export function createStatCenter(world, inspectOob, refreshReadyWorld) {
   }
 
   function renderSurvivors() {
-    document.getElementById("returning-survivors").replaceChildren(...session.returningSurvivors.map(oob => {
+    document.getElementById("returning-survivors").replaceChildren(...session.returningSurvivors.slice(0, 12).map(oob => {
       const { cycles, runs } = oob.survivalRecord;
       return inspectorRow(oob, runs.toLocaleString() + " runs survived · " + cycles.toLocaleString() + " cycles");
     }));
@@ -108,10 +120,10 @@ export function createStatCenter(world, inspectOob, refreshReadyWorld) {
 
   function record(result, { fromBatch = false } = {}) {
     const seeds = addResult(session, result, { includeInQuants: !fromBatch });
-    if (seeds.length === 12) latestSeeds = seeds;
-    if (session.returningSurvivors.length === 12) modeError.textContent = "";
+    if (seeds.length >= 12) latestSeeds = seeds;
+    if (session.returningSurvivors.length >= 12) modeError.textContent = "";
     if (!fromBatch) {
-      if (seeds.length === 12) latestSimulationSeeds = seeds;
+      if (seeds.length >= 12) latestSimulationSeeds = seeds.slice(0, 12);
       renderQuants();
     }
     renderSurvivors();
@@ -139,6 +151,7 @@ export function createStatCenter(world, inspectOob, refreshReadyWorld) {
 
   function start(size) {
     const batchMode = mode;
+    const sequence = document.querySelector("#batch-sequence").checked;
     seedsAtBatchStart = latestSeeds;
     const settings = { ...seedSettings(), population: world.populationMode, cornerFoodEnabled: world.cornerFoodEnabled };
     let dispatched = 0, completed = 0, finishedCycles = 0;
@@ -176,9 +189,19 @@ export function createStatCenter(world, inspectOob, refreshReadyWorld) {
     stop.hidden = false;
     stop.onclick = () => finish("Batch stopped · " + progress() + " completed");
     status.textContent = "Running · " + progress();
-    const poolSize = Math.min(size, settings.seedSeries && settings.population !== "12" ? 1 : 4, Math.max(1, (navigator.hardwareConcurrency || 2) - 1));
+    const poolSize = sequence ? Math.min(4, size) : Math.min(size, settings.seedSeries && settings.population !== "12" ? 1 : 4, Math.max(1, (navigator.hardwareConcurrency || 2) - 1));
     try {
+      let startingState;
+      if (sequence && poolSize > 1) {
+        const initialWorld = new OobWorld();
+        initialWorld.reset(settings.population, settings);
+        startingState = { oobs: initialWorld.oobs, food: initialWorld.food };
+      }
       for (let i = 0; i < poolSize; i++) {
+        const streamSettings = sequence ? { ...settings } : settings;
+        const survivors = session.returningSurvivors.slice();
+        const quota = Math.floor(size / poolSize) + (i < size % poolSize ? 1 : 0);
+        let streamCompleted = 0;
         const worker = new Worker(new URL("./batch-worker.js", import.meta.url), { type: "module" });
         workers.push(worker);
         worker.onerror = () => {
@@ -196,20 +219,29 @@ export function createStatCenter(world, inspectOob, refreshReadyWorld) {
           history.runs++;
           history.cycles += data.cycles;
           const seeds = record(data.result, { fromBatch: true });
-          if (batchMode === "survivors") settings.seeds = session.returningSurvivors.slice();
-          else if (batchMode === "series" && seeds.length === 12) settings.seeds = seeds;
+          if (batchMode === "survivors") {
+            if (sequence) {
+              for (const seed of seeds) updateSurvivorBoard(survivors, seed);
+              streamSettings.seeds = survivors;
+            } else {
+              streamSettings.seeds = session.returningSurvivors.slice();
+            }
+          } else if (batchMode === "series" && seeds.length >= 12) {
+            streamSettings.seeds = seeds;
+          }
+          streamCompleted++;
           completed++;
           updateCycles();
           status.textContent = "Running · " + progress();
           if (completed === size) {
             finish("Batch complete · " + progress(), true);
-          } else if (dispatched < size) {
+          } else if (sequence ? streamCompleted < quota : dispatched < size) {
             dispatched++;
-            worker.postMessage(settings);
+            worker.postMessage(streamSettings);
           }
         };
         dispatched++;
-        worker.postMessage(settings);
+        worker.postMessage({ ...streamSettings, startingState });
       }
     } catch {
       finish("Batch could not start. Serve the project over HTTP to enable background simulations.");

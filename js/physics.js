@@ -90,41 +90,57 @@ export class PhysicsSystem {
     const sight = oob.perceptionRadius;
     const foodRange = oob.ruleOrder.includes("seek-food") ? sight : 0;
     const oobRange = oob.ruleOrder.includes("approach-oob") ? sight : 0;
-    const touchingFood = [], touchingOobs = [];
+    const touchingFood = [];
+    let fightTarget = null, storeTarget = null;
+    let touchingOob = false;
+    const reach = Math.max(CONTACT_TOLERANCE, oob.movement / 2) + 1e-9;
+    const storeReach = oob.storedFood < oob.storageCapacity && oob.ruleOrder.includes("store-food") ? reach : 0;
+    let storeDistance = Infinity;
     let nearestFood = null, nearestOob = null;
     let foodDistance = Infinity, oobDistance = Infinity;
 
-    const foodSearch = Math.max(foodRange, body.radius + 5 + CONTACT_TOLERANCE);
+    const foodSearch = Math.max(foodRange, body.radius + 5 + Math.max(CONTACT_TOLERANCE, storeReach));
     for (const food of this.foodGrid?.nearby(body, foodSearch) ?? foodParticles) {
       const dx = food.x - body.x, dy = food.y - body.y;
       const contact = body.radius + food.radius + CONTACT_TOLERANCE;
-      const range = Math.max(contact, foodRange);
+      const storeRange = Math.min(sight, body.radius + food.radius + storeReach);
+      const range = Math.max(contact, foodRange, storeRange);
       if (Math.abs(dx) > range || Math.abs(dy) > range) continue;
       const distance = Math.hypot(dx, dy);
       if (distance <= contact) touchingFood.push(food);
+      if (storeReach && distance <= storeRange && distance < storeDistance) {
+        storeTarget = food;
+        storeDistance = distance;
+      }
       if (distance <= foodRange && distance < foodDistance) {
         foodDistance = distance;
         nearestFood = food;
       }
     }
 
-    if (oobRange || oob.ruleOrder.includes("fight")) {
-      const bodySearch = Math.max(oobRange, body.radius + this.maxRadius + CONTACT_TOLERANCE);
+    const canFight = oob.ruleOrder.includes("fight");
+    if (oobRange || canFight) {
+      // Allow coordinate roundoff at the inclusive edge of attack reach.
+      const bodySearch = Math.min(sight, Math.max(oobRange, body.radius + this.maxRadius + reach));
       for (const other of this.bodyGrid?.nearby(body, bodySearch) ?? oobs) {
         if (other === oob || !other.isAlive) continue;
         const dx = other.body.x - body.x, dy = other.body.y - body.y;
-        const contact = body.radius + other.body.radius + CONTACT_TOLERANCE;
-        const range = Math.max(contact, oobRange);
+        const fightRange = Math.min(sight, body.radius + other.body.radius + reach);
+        const range = Math.max(fightRange, oobRange);
         if (Math.abs(dx) > range || Math.abs(dy) > range) continue;
         const distance = Math.hypot(dx, dy);
-        if (distance <= contact) touchingOobs.push(other);
+        if (distance <= body.radius + other.body.radius + CONTACT_TOLERANCE) touchingOob = true;
+        if (canFight && distance <= fightRange && other.founderSoul !== oob.founderSoul &&
+            (!fightTarget || other.health < fightTarget.health)) {
+          fightTarget = other;
+        }
         if (distance <= oobRange && distance < oobDistance) {
           oobDistance = distance;
           nearestOob = other;
         }
       }
     }
-    return { touchingFood, touchingOobs, nearestFood, nearestOob };
+    return { touchingFood, storeTarget, fightTarget, nearestFood, nearestOob, touchingOob };
   }
 
   moveOob(oob, desiredMovement, allOobs) {

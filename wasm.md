@@ -1,10 +1,10 @@
 # WebAssembly considerations for Oobs
 
-## How Attempt 3 runs batches
+## How Attempt 4 runs batches
 
 Each JavaScript Web Worker owns a world, advances it cycle by cycle without animation or playback delays, and sends one summary back when the run finishes. The visible simulation can run alongside the batch. [Batch worker](js/batch-worker.js)
 
-Independent simulations can run on up to four workers, depending on batch size and the hardware concurrency reported by the browser. At 120 founders or more, **12 seed series** and **Top survivors** run one world at a time so each subsequent world can use the updated seeds. [Batch scheduling](js/stat-center.js)
+Sequence mode divides the batch among up to four independent workers, each with its own seed history. With Sequence off, independent simulations can run on up to four workers, depending on batch size and the hardware concurrency reported by the browser. With Sequence off and 120 founders or more, **12 seed series** and **Top survivors** run one world at a time so each subsequent world can use the updated seeds. [Batch scheduling](js/stat-center.js)
 
 ## Where Wasm might help
 

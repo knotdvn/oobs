@@ -338,7 +338,7 @@ function tick() {
   do {
     if (!advance()) {
       stopAutoRun();
-      const outcome = world.seedWinners ? " · 12 surviving rule orders" : "";
+      const outcome = world.seedWinners ? " · " + world.seedWinners.length + " surviving rule orders" : "";
       setStatus("Simulation complete at cycle " + world.cycle + outcome);
       return;
     }
@@ -465,12 +465,12 @@ elements.inspector.addEventListener("click", event => {
 
 elements.canvas.addEventListener("click", (event) => {
   const point = graphics.eventToWorld(event);
-  selectOob(graphics.pickOob(point, world.oobs));
+  selectOob(graphics.pickOob(point, world.livingOobs));
 });
 
 elements.canvas.addEventListener("pointermove", (event) => {
   const point = graphics.eventToWorld(event);
-  elements.canvas.style.cursor = graphics.pickOob(point, world.oobs)
+  elements.canvas.style.cursor = graphics.pickOob(point, world.livingOobs)
     ? "pointer"
     : "crosshair";
 });

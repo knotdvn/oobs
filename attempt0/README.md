@@ -133,3 +133,7 @@ center. Each follows the same rules, but its speed, senses, combat traits,
 and Hunger Point affect what happens. An Oob can store food it reaches before
 it is hungry and eat from its reserves later. Step through the world one cycle
 at a time and select an Oob to see what it can sense and which action it took.
+
+## Performance history
+
+[Batch measurements and repeat instructions](PERFORMANCE.md)

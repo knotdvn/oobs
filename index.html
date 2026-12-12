@@ -8,15 +8,15 @@
       content="Oobs is a tiny, agent-based world with rules, movement, collision physics, and food."
     >
     <meta name="theme-color" content="#f3f0e8">
-    <title>Oobs — Attempt 3</title>
+    <title>Oobs — Attempt 4</title>
     <link rel="icon" href="assets/oob-mark.svg" type="image/svg+xml">
     <link rel="stylesheet" href="css/styles.css">
     <script src="js/app.js" type="module"></script>
   </head>
   <body>
     <nav class="attempt-numbers" aria-label="Oobs attempts">
-      <span class="attempt-number attempt-current" aria-current="page" aria-label="Attempt 3">3</span>
-      <a class="attempt-number attempt-previous" href="attempt2/" aria-label="Open Attempt 2">2</a>
+      <span class="attempt-number attempt-current" aria-current="page" aria-label="Attempt 4">4</span>
+      <a class="attempt-number attempt-previous" href="attempt3/" aria-label="Open Attempt 3">3</a>
     </nav>
     <a class="skip-link" href="#simulation">Skip to the simulation</a>
 
@@ -45,10 +45,10 @@
             <select id="cycle-speed">
               <option value="640">¼×</option>
               <option value="320">½×</option>
-              <option value="160" selected>1×</option>
+              <option value="160">1×</option>
               <option value="80">2×</option>
               <option value="40">4×</option>
-              <option value="16">10×</option>
+              <option value="16" selected>10×</option>
               <option value="fastest">Fastest · run to finish</option>
             </select>
           </label>
@@ -86,6 +86,7 @@
                 </p>
                 <div class="canvas-key">
                   <span><i class="key-dot key-dot--food"></i> Food</span>
+                  <span><i class="key-dot key-dot--body-food"></i> Food from a dead Oob</span>
                   <span><i class="key-dot key-dot--oob"></i> Oob</span>
                 </div>
               </div>
@@ -165,16 +166,16 @@
                   <b id="eat-stored-rule-count" data-world-rule="eat-stored">0</b>
                 </li>
                 <li>
-                  <span><strong>Store</strong> touching food for later</span>
+                  <span><strong>Store</strong> touching food or move up to half a step to store perceived food</span>
                   <b id="store-rule-count" data-world-rule="store-food">0</b>
                 </li>
                 <li>
-                  <span><strong>Fight</strong> a colliding oob</span>
+                  <span><strong>Fight</strong> a perceived non-family Oob in contact or within half a movement step of contact</span>
                   <b id="fight-rule-count" data-world-rule="fight">0</b>
                 </li>
                 <li><span><strong>Create offspring.</strong> Clone when current vitality covers the cost.</span><b data-world-rule="offspring">0</b></li>
-                <li><span><strong>Seek food.</strong> Approach the nearest food source in range, including food dropped at death. Oobs seek food at any hunger level.</span><b data-world-rule="seek-food">0</b></li>
-                <li><span><strong>Approach an Oob.</strong> Head toward the nearest living Oob in range.</span><b data-world-rule="approach-oob">0</b></li>
+                <li><span><strong>Seek food.</strong> If the turn starts clear of all food, approach the nearest food source in range, including food dropped at death. Oobs seek food at any hunger level.</span><b data-world-rule="seek-food">0</b></li>
+                <li><span><strong>Approach an Oob.</strong> Head toward the nearest living Oob in range when clear of other living Oobs.</span><b data-world-rule="approach-oob">0</b></li>
                 <li><span><strong>Explore.</strong> Always applicable. Follow a distant waypoint. Pick a new one on arrival, when its allotted time runs out, or after three stalled exploration turns.</span><b data-world-rule="explore">0</b></li>
               </ol>
             </div>
@@ -204,24 +205,26 @@
         </div>
       </div>
       <section class="panel session-panel" aria-labelledby="session-heading">
-        <h2 id="session-heading">Stats tracker</h2>
+        <h2 id="session-heading">Batch Simulations</h2>
         <p id="session-total"></p>
         <fieldset class="population-controls">
-          <legend>World population</legend>
+          <legend>World size and seed mode</legend>
+          <div class="world-options">
           <button type="button" class="button" data-population="12" aria-pressed="true">12 Oobs</button>
           <button type="button" class="button" data-population="120" aria-pressed="false">120 Oobs</button>
           <button type="button" class="button" data-population="1200" aria-pressed="false">1,200 Oobs</button>
-          <button type="button" class="button" data-population="permutes" aria-pressed="false">Permutes · 1,956</button>
-          <p>Changing population starts a fresh world and sets the size for new batches.</p>
-        </fieldset>
-        <div class="control-actions" aria-label="Batch simulations">
-          <label>Seed mode
+          <label class="seed-mode-label">Seed mode
             <select id="seed-mode" aria-describedby="seed-mode-error">
               <option value="random">Random</option>
               <option value="series" selected>12 seed series</option>
               <option value="survivors">Top survivors</option>
             </select>
           </label>
+          </div>
+          <p>Changing population starts a fresh world and sets the size for new batches.</p>
+        </fieldset>
+        <div class="control-actions" aria-label="Batch simulations">
+          <label class="sequence-option"><input type="checkbox" id="batch-sequence" checked> Sequence</label>
           <button class="button" data-batch="1">Run 1</button>
           <button class="button" data-batch="10">Run 10</button>
           <button class="button" data-batch="100">Run 100</button>
@@ -229,8 +232,9 @@
           <button class="button" data-batch="10000">Run 10,000</button>
           <button class="button" id="batch-stop" hidden>Stop batch</button>
         </div>
+        <p>Sequence splits the batch across up to four workers. They start with identical worlds and choose future seeds independently.</p>
         <p id="seed-mode-error" role="alert"></p>
-        <p>Seeded worlds with 120 or more founders stop at 12 living rule orders. 12 seed series uses the last qualifying run’s representatives. Top survivors uses the leaderboard ranked by runs survived, with total cycles breaking ties. Both seed 10% of the next world, or all founders at size 12.</p>
+        <p>Seeded 120-founder worlds stop at 12 living rule orders. Worlds of 1,200 or more stop at 120. 12 seed series uses the last qualifying run’s representatives. Top survivors uses the leaderboard ranked by runs survived, with total cycles breaking ties. At size 12 or 120, each of up to 12 seeds gets one founder. At 1,200 or more, each of up to 120 seeds gets two founders. Remaining slots are randomized.</p>
         <p id="batch-status" role="status"></p>
         <div id="batch-progress" hidden>
           <span id="batch-spinner" aria-hidden="true"></span>
@@ -259,14 +263,8 @@
       </section>
       <section class="panel changelog" aria-labelledby="changelog-title">
         <h2 id="changelog-title">Changelog</h2>
-        <p><strong>Attempt 3 · Changes from Attempt 2</strong></p>
-        <ul>
-          <li><strong>Rule depth.</strong> Each random founder draws 1–6 optional rules in random order. Every order ends with Eat touching food when hungry, then Explore. Clones and seeds inherit the order. Permutes now covers 1,956 valid orders.</li>
-          <li><strong>Food and death.</strong> Food follows the rectangular map, with every founder starting 30 pixels from its nearest particle, center to center. At death, stored portions drop beside the body. A combat winner gets first pickup. Dormant bodies leave active physics immediately.</li>
-          <li><strong>Playback.</strong> Added animated 10× speed and an animation-only fullscreen view. Its yellow controls hide after inactivity and return on pointer, touch, or keyboard input.</li>
-          <li><strong>Batches.</strong> The visible simulation can run alongside background batches. A spinner and progress bar report cycles processed and estimate cycles remaining. Nearby-object searches and collision checks do less work per turn.</li>
-          <li><strong>Quants.</strong> Top and Bottom Oob and rule rankings now sit beside Timeline and Rule order explorer. Quants uses completed simulation-pane runs. Background batches still contribute to session statistics and Top survivors.</li>
-        </ul>
+        <p><strong>Attempt 4 · Changes from Attempt 3</strong></p>
+        <p>Attempt 4 starts with the simulation rules and mechanics from Attempt 3.</p>
       </section>
     </main>
 
@@ -394,7 +392,7 @@
     </dialog>
 
     <footer class="site-footer">
-      <p>Object-Oriented Beings · A dependency-free browser experiment · <a href="attempt2/">Previous attempt (Attempt 2)</a></p>
+      <p>Object-Oriented Beings · A dependency-free browser experiment · <a href="attempt3/">Previous attempt (Attempt 3)</a></p>
     </footer>
   </body>
 </html>

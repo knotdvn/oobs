@@ -1,3 +1,4 @@
+const bodyFoodGreen = "#54ef32";
 const generationColors = ["#168343", "#1671ce", "#ec7915", "#a638c2", "#c83559", "#078c92"];
 
 function generationColor(generation) {
@@ -96,19 +97,25 @@ export class GraphicsSystem {
     }
 
     if (world.oobs.length > 120) {
-      context.fillStyle = "#d49a00";
-      for (const food of world.food) context.fillRect(food.x - food.radius, food.y - food.radius, food.radius * 2, food.radius * 2);
-      for (const oob of world.oobs) {
-        context.fillStyle = oob.isAlive ? oob.backgroundColor : "#95958e";
+      context.strokeStyle = "#000";
+      context.lineWidth = 1.6;
+      for (const food of world.food) {
+        const x = food.x - food.radius, y = food.y - food.radius, size = food.radius * 2;
+        context.fillStyle = food.fromBody ? bodyFoodGreen : "#d49a00";
+        context.fillRect(x, y, size, size);
+        if (food.fromBody) context.strokeRect(x, y, size, size);
+      }
+      for (const oob of world.livingOobs) {
+        context.fillStyle = oob.backgroundColor;
         context.beginPath();
         context.arc(oob.body.x, oob.body.y, oob.body.radius, 0, Math.PI * 2);
         context.fill();
         this.drawBirth(context, oob, world.cycle);
       }
-      if (selectedOob) this.drawOob(context, selectedOob, true);
+      if (selectedOob?.isAlive) this.drawOob(context, selectedOob, true);
     } else {
       this.drawFood(context, world.food, time);
-      for (const oob of world.oobs) {
+      for (const oob of world.livingOobs) {
         this.drawOob(context, oob, oob.soul === this.selectedSoul);
         this.drawBirth(context, oob, world.cycle);
       }
@@ -125,7 +132,7 @@ export class GraphicsSystem {
     const pixel = this.bounds.width / Math.max(1, this.canvas.clientWidth);
     const width = Math.max(4, 2 * pixel);
     context.save();
-    for (const oob of world.oobs) {
+    for (const oob of world.livingOobs) {
       if (oob.founderSoul !== selected.founderSoul) continue;
       deepest = Math.max(deepest, oob.generation);
       context.beginPath();
@@ -242,9 +249,9 @@ export class GraphicsSystem {
       );
       context.fill();
 
-      context.fillStyle = "#ffd43b";
-      context.strokeStyle = "#171713";
-      context.lineWidth = 1.2;
+      context.fillStyle = food.fromBody ? bodyFoodGreen : "#ffd43b";
+      context.strokeStyle = food.fromBody ? "#000" : "#171713";
+      context.lineWidth = food.fromBody ? 1.6 : 1.2;
       context.beginPath();
       context.arc(0, 0, food.radius + pulse, 0, Math.PI * 2);
       context.fill();

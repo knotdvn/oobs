@@ -1,6 +1,6 @@
 # Oobs
 
-The homepage runs Attempt 3. [Attempt 2](attempt2/) contains the previous simulation and its assets. Earlier versions are available at [Attempt 1](attempt1.html) and [Attempt 0](attempt0/).
+The homepage runs Attempt 4. [Attempt 3](attempt3/) contains the previous simulation and its assets. Earlier versions are available at [Attempt 2](attempt2/), [Attempt 1](attempt1.html) and [Attempt 0](attempt0/).
 
 Oobs is a dependency-free browser simulation of small autonomous beings living
 inside a shared 2D environment. Each Oob perceives, explores, moves, collides,
@@ -10,16 +10,15 @@ forages, stores food, eats, and fights using an individual rule order drawn from
 
 ## Simulation
 
-- Choose a population in **Stats tracker**. Changing modes resets the displayed
+- Choose a population in **Batch Simulations**. Changing modes resets the displayed
   world. New batches use the settings selected at launch. Random populations
-  draw a rule depth uniformly from 1 through 6 and select that many distinct optional rules in random order. Every order ends with Eat touching food and then Explore. **Permutes** starts with one Oob per ordering when there are no inherited seeds.
+  draw a rule depth uniformly from 1 through 6 and select that many distinct optional rules in random order. Every order ends with Eat touching food and then Explore.
 
   | Population | Starting food | Map area relative to default |
   | --- | ---: | ---: |
   | 12 | 100 | 1× |
   | 120 | 1,000 | 10× |
   | 1,200 | 10,000 | 100× |
-  | Permutes (1,956) | 16,300 | 163× |
 
   The default population starts around the perimeter. Larger populations
   occupy randomly assigned, non-overlapping positions in outer rows of the
@@ -42,8 +41,7 @@ forages, stores food, eats, and fights using an individual rule order drawn from
 - Vitality uses a 1000-point scale. Oobs begin with 600–1000 vitality and lose
   exactly 1 point to time at the start of every cycle.
 - Circular collision physics keep Oobs inside the environment and prevent
-  living bodies from passing through one another. Dormant Oobs stay where
-  they fell. Living Oobs can pass through them and collect food on contact.
+  living bodies from passing through one another. At death, the body disappears and leaves food that living Oobs can collect on contact.
 
 ## Inspecting an Oob
 
@@ -66,14 +64,14 @@ inspector lists that order. Explore always applies and occupies the final slot. 
 
 1. Eat touching food when hungry.
 2. Eat stored food when hungry and not touching an external food source.
-3. Store touching food when storage is available.
-4. Fight a colliding Oob.
-5. Move toward the nearest food source in range.
-6. Move toward the nearest living Oob in range.
+3. Store touching food when storage is available, or move up to half a step to reach and store the nearest eligible perceived particle in the same turn.
+4. Fight the lowest-vitality living Oob from another founder within perception and reach. Reach includes existing contact or an edge-to-edge gap of at most half the attacker’s movement. The attacker closes the gap using collision physics and attacks on the same turn if contact is reached.
+5. Move toward the nearest food source in range if the Oob starts its turn clear of all food.
+6. Move toward the nearest living Oob in range if the turn starts clear of all other living Oobs.
 7. Explore toward a waypoint.
 8. Create offspring when the parent can afford its inherited offspring cost.
 
-Founders draw an integer offspring cost from 10% through 50% of maximum
+Founders draw an integer offspring cost from 25% through 50% of maximum
 vitality. A parent pays that cost and the newborn receives 75% of the
 remaining vitality. Exact payment leaves both dormant. Direct offspring
 are named, for example, Pip1 and Pip2; Pip1’s children are Pip1c1 and
@@ -86,8 +84,9 @@ when its percentage of missing vitality reaches or exceeds that point. For
 example, a 30% Hunger Point enables eating at 700/1000 vitality or below.
 At 0% it can always eat on its turn. At 100% it goes dormant before it can eat.
 
-At death, each stored portion becomes a loose particle beside the body and
-retains its 200 vitality value. The world keeps the Oob’s history for inspection
+Each dead Oob becomes one green-and-black food particle worth 150 vitality.
+In addition, each stored portion becomes a loose particle at the death site and
+retains its stored value (150 for body food, 200 for other portions). The world keeps the Oob’s history for inspection
 and removes its body from active physics. A combat
 winner gets first chance to eat or store one portion as part of the fight,
 including when a blocked attack sends the attacker dormant. Any remaining
@@ -121,7 +120,7 @@ values for the entire population, including dormant Oobs. Reset starts a new
 history. The comparison chart labels each Oob with its death rank or Alive.
 Deaths on the same cycle share a rank.
 
-## Stats tracker
+## Batch Simulations
 
 Every Oob has a plain-text rule order key, such as
 `Fight > Create offspring > Seek food > Eat touching food > Explore`.
@@ -136,28 +135,24 @@ order, then Oob number. Select an individual to inspect its final stats and
 rule order. All four Quants rankings use simulation-pane runs only.
 
 Run 1, 10, 100, 1,000, or 10,000 simulations in the background.
-**12 seed series** is on by default. Worlds starting with at least 120 Oobs
-stop when exactly 12 rule orders still have living members. Each order's oldest
-survivor (lowest Oob number on a tie) appears in **Top Oobs** and becomes a
-seed for the next world. These twelve replace the previous seeds for this page
-session. Qualifying batch runs advance one at a time.
+**12 seed series** is on by default. Seeded worlds of 120 founders stop at 12 surviving rule orders. At 1,200 founders or more they stop at 120. The oldest living member of each remaining order becomes its seed representative, with lower Oob number breaking ties. The qualifying set replaces the previous seed list. With Sequence enabled (the default), up to four workers start from copies of one world. Runs are divided evenly, with any remainder assigned one per worker. Each stream independently advances its seed list and survivor ranking for the duration of that batch. All completed runs contribute to session statistics. Turning Sequence off uses the shared seed history and runs dependent worlds one at a time.
 
-**Top survivors** ranks up to 12 returning seed representatives by runs survived.
+**Top survivors** displays the first 12 of up to 120 returning seed representatives by runs survived.
 Ties are ranked by cumulative cycles lived in qualifying finishes. An Oob enters the board on its
 second finish and keeps its best total for the session. Multiple founder copies
 share one history and only the selected representative contributes its age.
 New offspring start their own history if selected.
 
-Each seed supplies one founder at size 120, ten at 1,200, or 16 at 1,956.
-Remaining founders use other orders. At size 12, each seed supplies one founder
+At size 120, each of up to 12 seeds supplies one founder. At size 1,200 or larger, each of up to 120 available seeds supplies two founders.
+Remaining founders use other orders. At size 12, each of up to 12 seeds supplies one founder
 and the world runs to extinction, preserving the last qualifying seed set.
 Seed founders inherit the representative's starting traits and begin with zero
 age, stored food, and rule counts. Choose **Random** for the original population generation and extinction rules.
 **Top survivors** unlocks when the cumulative leaderboard has 12 entries. It
-uses those 12 Oobs as founders in the same proportions as **12 seed series**
+uses the highest-ranked available Oobs with the same founder quotas as **12 seed series**
 and reads the updated leaderboard before each subsequent batch run.
 Each finished world, including the visible world, contributes once to the
-session total. Stopping a batch retains all its completed results. The Stats tracker shows counts and percentages for the selected trait among the first
+session total. Stopping a batch retains all its completed results. The Batch Simulations shows counts and percentages for the selected trait among the first
 Oobs to die or the longest survivors. Each Oob tied on the first or final
 death cycle contributes one sample. Results accumulate across world resets on the current page.
 Each page load starts a fresh stat session. Graphs start collapsed and continue collecting data.
@@ -204,3 +199,7 @@ Autonomous Oobs start around the edge of a rectangular food field with equal sta
 and Hunger Point affect what happens. An Oob can store food it reaches before
 it is hungry and eat from its reserves later. Step through the world one cycle
 at a time and select an Oob to see what it can sense and which action it took.
+
+## Performance history
+
+[Batch measurements and repeat instructions](PERFORMANCE.md)

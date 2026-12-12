@@ -345,6 +345,7 @@ canvas {
 
 .canvas-key {
   display: flex;
+  flex-wrap: wrap;
   gap: 12px;
   font-size: 0.875rem;
   font-weight: 850;
@@ -366,6 +367,8 @@ canvas {
 .key-dot--food {
   background: #ffd43b;
 }
+
+.key-dot--body-food { background: #54ef32; border: 1.6px solid #000; }
 
 .key-dot--oob {
   background: #2d55ff;
@@ -894,3 +897,11 @@ body:has(.animation-fullscreen) { overflow: hidden; }
 .changelog h3 { margin: .85rem 0 .35rem; }
 .changelog ul, .changelog ol { margin: .35rem 0; padding-inline-start: 1.5rem; max-width: 90ch; }
 .changelog li + li { margin-top: .4rem; }
+
+.world-options { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
+.seed-mode-label, .sequence-option { display: inline-flex; align-items: center; gap: .45rem; font-weight: 700; }
+.seed-mode-label select { padding: .45rem .65rem; font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
+.sequence-option { padding-inline: .45rem; }
+.sequence-option input { width: 1.1rem; height: 1.1rem; accent-color: var(--blue); }
+
+.distribution-color { width: 2rem; height: 1rem; border: 1px solid var(--ink); border-radius: 3px; }

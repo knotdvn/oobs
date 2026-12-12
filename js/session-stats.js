@@ -32,12 +32,12 @@ export function orderCounts(oobs) {
 const LIMIT = 12;
 
 // Only the best twelve candidates for each end need to cross the worker boundary.
-function consider(list, candidate, compare) {
-  if (list.length === LIMIT && compare(candidate, list[LIMIT - 1]) >= 0) return;
+function consider(list, candidate, compare, limit = LIMIT) {
+  if (list.length === limit && compare(candidate, list[limit - 1]) >= 0) return;
   const index = list.findIndex(item => compare(candidate, item) < 0);
   if (index < 0) list.push(candidate);
   else list.splice(index, 0, candidate);
-  if (list.length > LIMIT) list.pop();
+  if (list.length > limit) list.pop();
 }
 
 function survivalRank(a, b, direction) {
@@ -85,16 +85,18 @@ function recordSeed(session, winner) {
     cycles: (previous?.cycles ?? 0) + winner.age,
   };
   const seed = { ...winner, run: session.completed, survivalRecord };
-  if (survivalRecord.runs > 1) {
-    const board = session.returningSurvivors;
-    const index = board.findIndex(oob => oob.survivalRecord.id === survivalRecord.id);
-    if (index >= 0) {
-      if (rankSurvivors(seed, board[index]) >= 0) return seed;
-      board.splice(index, 1);
-    }
-    consider(board, seed, rankSurvivors);
-  }
+  updateSurvivorBoard(session.returningSurvivors, seed);
   return seed;
+}
+
+export function updateSurvivorBoard(board, seed) {
+  if (seed.survivalRecord.runs < 2) return;
+  const index = board.findIndex(oob => oob.survivalRecord.id === seed.survivalRecord.id);
+  if (index >= 0) {
+    if (rankSurvivors(seed, board[index]) >= 0) return;
+    board.splice(index, 1);
+  }
+  consider(board, seed, rankSurvivors, 120);
 }
 
 export function addResult(session, result, { includeInQuants = true } = {}) {
