@@ -10,6 +10,7 @@ const metrics = {
   hungerPoint: ["Hunger Point (%)", o => o.hungerPoint],
   ruleDepth: ["Rule depth", o => o.ruleDepth],
   offspringCost: ["Offspring cost (%)", o => o.offspringCost],
+  kills: ["Oobs killed", o => o.kills],
   offspringCount: ["Offspring created", o => o.offspringCount],
   attack: ["Attack", o => o.attack],
   defense: ["Defense", o => o.defense],

@@ -777,8 +777,7 @@ body:has(.inspector[open]) { overflow: hidden; }
 .session-panel details { border-top: 1px solid var(--line); margin-top: 8px; }
 .session-panel summary { padding: 7px 0; }
 .session-panel p, #distribution { margin-block: 6px; }
-#seed-mode-error { font-weight: 700; color: #933411; }
-#seed-mode-error:empty, #batch-status:empty { display: none; }
+#batch-status:empty { display: none; }
 #distribution { padding: 0; max-height: 420px; overflow-y: auto; }
 #distribution li { display: grid; grid-template-columns: minmax(6ch, 12ch) 1fr minmax(10ch, auto);
   gap: 12px; align-items: center; margin-block: 5px; font-size: 1rem; font-variant-numeric: tabular-nums; }
@@ -802,7 +801,7 @@ body:has(.inspector[open]) { overflow: hidden; }
 .population-controls legend { font-weight: 700; }
 .population-controls .button[aria-pressed="true"] { background: var(--ink); color: var(--surface); }
 .population-controls p { color: var(--muted); }
-.world-rules:not(.individual-order) li span::before { content: none; }
+.world-rules .rule-trigger::before { content: none; }
 #order-prefix, #timeline-prefix { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 8px; }
 #order-panel button, #timeline-order-panel button {
   padding: 5px 9px; color: var(--ink); border: 1px solid var(--line);
@@ -823,9 +822,9 @@ body:has(.inspector[open]) { overflow: hidden; }
 }
 .legend-select:hover, .legend-select:focus-visible { text-decoration: underline; }
 
-.timeline-tabs { display: flex; gap: 4px; padding: 4px 8px; }
-.timeline-tabs button { padding: 7px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); cursor: pointer; }
-.timeline-tabs [aria-selected="true"] { background: var(--ink); color: var(--surface); }
+.timeline-tabs, .distribution-tabs { display: flex; gap: 4px; padding: 4px 8px; }
+.timeline-tabs button, .distribution-tabs button { padding: 7px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); cursor: pointer; }
+.timeline-tabs [aria-selected="true"], .distribution-tabs [aria-selected="true"] { background: var(--ink); color: var(--surface); }
 .leaderboards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 16px; }
 .leaderboards > details { align-self: start; margin-top: 0; }
 .survivor-board {
@@ -905,3 +904,37 @@ body:has(.animation-fullscreen) { overflow: hidden; }
 .sequence-option input { width: 1.1rem; height: 1.1rem; accent-color: var(--blue); }
 
 .distribution-color { width: 2rem; height: 1rem; border: 1px solid var(--ink); border-radius: 3px; }
+
+/* Keep playback controls together, including in the fullscreen menu. */
+.control-bar { gap: 4px 10px; padding: 4px 6px; }
+.control-bar .control-actions { align-items: center; flex-wrap: nowrap; gap: 4px; }
+.control-bar .button { min-height: 34px; padding-inline: 9px; font-size: .9rem; white-space: nowrap; }
+.control-bar .speed-label { flex-wrap: nowrap; padding: 0; gap: 3px; font-size: .875rem; white-space: nowrap; }
+.control-bar select { height: 32px; padding: 2px 3px; }
+#cycle-speed { width: 4.9em; }
+#step-cycle { padding-inline: 7px; }
+.control-bar .world-status { white-space: normal; }
+
+@media (max-width: 760px) {
+  .control-bar { align-items: stretch; flex-direction: column; }
+  .control-bar .control-actions { gap: 3px; }
+  .control-bar .speed-label > span { display: none; }
+  .control-bar #toggle-run, .control-bar #reset-world, .control-bar #simulation-fullscreen {
+    width: 32px; padding: 0; font-size: 0;
+  }
+  .control-bar .button::before { font-size: 1rem; }
+  #toggle-run::before { content: "▶" / ""; }
+  #toggle-run[aria-pressed="true"]::before { content: "Ⅱ" / ""; }
+  #reset-world::before { content: "↻" / ""; }
+  #simulation-fullscreen::before { content: "⛶" / ""; }
+}
+
+@media (max-width: 380px) {
+  .control-bar .control-actions { gap: 2px; }
+  .control-bar #toggle-run, .control-bar #reset-world, .control-bar #simulation-fullscreen { width: 28px; }
+  .control-bar #step-cycle { padding-inline: 4px; }
+  .control-bar select { font-size: .75rem; padding-inline: 1px; }
+}
+
+.seed-chart { padding: 4px 8px; border-inline-start: 3px solid var(--line); font-variant-numeric: tabular-nums; }
+.population-controls { min-inline-size: 0; }

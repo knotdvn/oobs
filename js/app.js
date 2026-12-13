@@ -4,11 +4,12 @@ import { createStatCenter } from "./stat-center.js";
 import { summarizeWorld } from "./session-stats.js";
 import { OobCharts } from "./charts.js";
 import { GraphicsSystem } from "./graphics.js";
-import { OobWorld } from "./simulation.js";
+import { allowsEndCondition, OobWorld } from "./simulation.js";
 
 const MAX_LOG_ENTRIES = 120;
 
 const elements = {
+  endCondition: document.querySelector("#end-condition"),
   speed: document.querySelector("#cycle-speed"),
   canvas: document.querySelector("#world-canvas"),
   eventLog: document.querySelector("#event-log"),
@@ -36,6 +37,7 @@ const elements = {
   inspectorPerception: document.querySelector("#inspector-perception"),
   inspectorFood: document.querySelector("#inspector-food"),
   inspectorOffspringCost: document.querySelector("#inspector-offspring-cost"),
+  inspectorKills: document.querySelector("#inspector-kills"),
   inspectorOffspringCount: document.querySelector("#inspector-offspring-count"),
   inspectorAge: document.querySelector("#inspector-age"),
   inspectorMass: document.querySelector("#inspector-mass"),
@@ -50,17 +52,12 @@ for (const badge of elements.inspectorRuleCounts) {
   styleRule(badge.previousElementSibling, badge.dataset.inspectorRule);
 }
 for (const badge of elements.worldRuleCounts) {
-  styleRule(badge.previousElementSibling.querySelector("strong"), badge.dataset.worldRule);
+  styleRule(badge.previousElementSibling, badge.dataset.worldRule);
 }
 
 const world = new OobWorld();
 const graphics = new GraphicsSystem(elements.canvas, world.bounds, document.querySelector("#family-key"));
 const charts = new OobCharts(world, selectOob);
-const cornerFood = document.querySelector("#corner-food");
-cornerFood.checked = world.cornerFoodEnabled;
-cornerFood.addEventListener("change", () => {
-  world.cornerFoodEnabled = cornerFood.checked;
-});
 const statCenter = createStatCenter(world, selectOob, refreshReadyWorld);
 const pendingEvents = [];
 let fastForwarding = false;
@@ -113,21 +110,23 @@ function renderSummary() {
 }
 
 const ruleInfo = document.querySelector("#rule-info");
-elements.inspector.addEventListener("click", event => {
-  const row = event.target.closest("li");
-  const id = event.target.closest("[data-rule-info]")?.dataset.ruleInfo ??
-    row?.querySelector("[data-inspector-rule]")?.dataset.inspectorRule;
-  if (!id || !inspectedOob) return;
-  const [condition, effect] = describeRule(id, inspectedOob);
+function openRuleInfo(event) {
+  const id = (event.target.closest("[data-rule-info]") ??
+    event.target.closest("li")?.querySelector("[data-rule-info]"))?.dataset.ruleInfo;
+  if (!id) return;
+  const oob = event.currentTarget === elements.inspector ? inspectedOob : null;
+  const [condition, effect] = describeRule(id, oob);
   document.querySelector("#rule-info-title").textContent = RULE_WORDS[id];
-  const position = inspectedOob.ruleOrder.indexOf(id) + 1;
-  document.querySelector("#rule-info-position").textContent =
-    inspectedOob.name + " · Priority " + position + " of " + inspectedOob.ruleOrder.length +
-    ". On its turn, this Oob uses the first applicable rule.";
+  document.querySelector("#rule-info-position").textContent = oob
+    ? oob.name + " · Priority " + (oob.ruleOrder.indexOf(id) + 1) + " of " + oob.ruleOrder.length +
+      ". On its turn, this Oob uses the first applicable rule."
+    : "Each Oob uses the first applicable rule in its own order.";
   document.querySelector("#rule-info-condition").textContent = condition;
   document.querySelector("#rule-info-effect").textContent = effect;
   ruleInfo.showModal();
-});
+}
+elements.inspector.addEventListener("click", openRuleInfo);
+document.querySelector(".world-rules").addEventListener("click", openRuleInfo);
 
 function renderInspector() {
   const oob = inspectedOob;
@@ -161,6 +160,7 @@ function renderInspector() {
   elements.inspectorFood.textContent =
     oob.storedFood + "/" + oob.storageCapacity;
   elements.inspectorOffspringCost.textContent = oob.offspringCost + "% of maximum vitality";
+  elements.inspectorKills.textContent = String(oob.kills);
   elements.inspectorOffspringCount.textContent = String(oob.offspringCount);
   elements.inspectorAge.textContent = oob.age + " cycles";
   elements.inspectorMass.textContent = oob.body.mass.toFixed(2);
@@ -286,18 +286,14 @@ for (const button of document.querySelectorAll(".pane-toggle, #sidebar-toggle"))
 }
 
 function selectOob(oob) {
-  const worldList = document.querySelector(".world-rules");
-  worldList.classList.toggle("individual-order", Boolean(oob));
-  const order = oob?.ruleOrder ?? [...world.rules.byId.keys()];
-  for (const badge of [...elements.inspectorRuleCounts, ...elements.worldRuleCounts]) {
-    const rule = badge.dataset.inspectorRule ?? badge.dataset.worldRule;
-    badge.closest("li").hidden = !order.includes(rule);
+  const order = oob?.ruleOrder ?? [];
+  for (const badge of elements.inspectorRuleCounts) {
+    badge.closest("li").hidden = !order.includes(badge.dataset.inspectorRule);
   }
   for (const rule of order) {
-    for (const badge of document.querySelectorAll('[data-inspector-rule="' + rule + '"], [data-world-rule="' + rule + '"]')) {
-      const row = badge.closest("li");
-      row.parentElement.append(row);
-    }
+    const badge = document.querySelector('[data-inspector-rule="' + rule + '"]');
+    const row = badge.closest("li");
+    row.parentElement.append(row);
   }
   inspectedOob = oob;
   selectedSoul = oob && !oob.run ? oob.soul : null;
@@ -313,6 +309,7 @@ function selectOob(oob) {
 }
 
 function advance() {
+  if (world.finished) return false;
   const result = world.runCycle();
   if (result.completed) charts.record();
   for (const event of result.events) {
@@ -322,7 +319,7 @@ function advance() {
     pendingEvents.splice(0, pendingEvents.length - MAX_LOG_ENTRIES);
   }
   const finished = world.finished;
-  if (result.completed && finished) statCenter.record(summarizeWorld(world));
+  if (finished) statCenter.record(summarizeWorld(world));
   return result.completed && !finished;
 }
 
@@ -338,8 +335,11 @@ function tick() {
   do {
     if (!advance()) {
       stopAutoRun();
-      const outcome = world.seedWinners ? " · " + world.seedWinners.length + " surviving rule orders" : "";
-      setStatus("Simulation complete at cycle " + world.cycle + outcome);
+      const outcome = world.livingOrders ? " · " + world.livingOrders.size + " living rule orders"
+        : " · " + world.livingOobs.length + (world.livingOobs.length === 1 ? " survivor" : " survivors");
+      const message = "Simulation complete at cycle " + world.cycle + outcome;
+      logEvent(message, "system", world.cycle);
+      setStatus(message);
       return;
     }
   } while (fastForwarding && performance.now() < deadline);
@@ -372,6 +372,22 @@ function stopAutoRun() {
   elements.toggleRun.disabled = world.finished;
   elements.stepCycle.disabled = world.finished;
 }
+
+elements.endCondition.addEventListener("change", () => {
+  if (world.finished) {
+    if (world.continueTo(elements.endCondition.value)) {
+      elements.toggleRun.disabled = false;
+      elements.stepCycle.disabled = false;
+      elements.toggleRun.textContent = "Continue simulation";
+      setStatus("Ready to continue from cycle " + world.cycle);
+    } else {
+      setStatus("New end condition selected for the next world");
+    }
+    return;
+  }
+  world.setEndCondition(elements.endCondition.value);
+  if (world.cycle > 0 && world.reachedEndCondition) tick();
+});
 
 elements.speed.addEventListener("change", () => {
   const wasRunning = autoCycleTimer !== null;
@@ -406,7 +422,12 @@ elements.stepCycle.addEventListener("click", tick);
 
 function resetWorld(mode = world.populationMode) {
   stopAutoRun();
-  world.reset(mode, statCenter.seedSettings());
+  world.reset(mode, { ...statCenter.seedSettings(), endCondition: elements.endCondition.value });
+  for (const option of elements.endCondition.options) {
+    option.disabled = !allowsEndCondition(option.value, world.startingPopulation);
+  }
+  statCenter.renderSeedProjection();
+  elements.endCondition.value = world.endCondition;
   charts.reset();
   elements.toggleRun.disabled = false;
   elements.stepCycle.disabled = false;

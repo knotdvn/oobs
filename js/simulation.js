@@ -219,6 +219,7 @@ export class Oob {
     this.founderSoul = parent ? parent.founderSoul : soul;
     this.generation = parent ? parent.generation + 1 : 0;
     this.offspringCount = 0;
+    this.kills = 0;
     this.name = parent ? parent.name + (parent.parentSoul === null ? "" : "c") + parent.offspringCount : (seed?.name ?? createName());
     this.face = face;
     this.backgroundColor = color.value;
@@ -231,7 +232,9 @@ export class Oob {
     this.movement = traits?.movement ?? randomInteger(1, 10);
     this.perception = traits?.perception ?? randomInteger(1, 10);
     this.perceptionRadius = this.perception * PERCEPTION_PIXELS_PER_POINT;
-    this.health = parent ? parent.health * 0.75 : (seed?.startingVitality ?? randomInteger(6, 10) * VITALITY_SCALE);
+    this.health = parent
+      ? Math.floor(parent.health * 0.75 / VITALITY_SCALE) * VITALITY_SCALE
+      : (seed?.startingVitality ?? randomInteger(6, 10) * VITALITY_SCALE);
     this.startingVitality = this.health;
     this.maxHealth = traits?.maxHealth ?? MAX_VITALITY;
     this.hungerPoint = traits?.hungerPoint ?? randomInteger(0, 100);
@@ -288,6 +291,12 @@ export class FoodParticle {
   }
 }
 
+export function allowsEndCondition(condition, worldSize) {
+  if (condition === "top120") return worldSize >= 1200;
+  if (condition === "top12") return worldSize >= 120;
+  return condition === "auto" || condition === "lone";
+}
+
 export class OobWorld {
   constructor() {
     this.bounds = { ...WORLD_BOUNDS };
@@ -310,14 +319,41 @@ export class OobWorld {
   }
 
   get finished() {
-    return !this.activeOobs.length || this.seedWinners != null;
+    return !this.activeOobs.length || this.endReached;
   }
 
-  get reachedSeedLimit() {
-    return this.livingOrders !== null && this.livingOrders.size <= this.seedLimit;
+  setEndCondition(condition) {
+    if (!allowsEndCondition(condition, this.startingPopulation)) condition = "auto";
+    this.endCondition = condition;
+    const limit = condition === "auto" ? (this.qualifiesForSeeds ? this.seedLimit : 0)
+      : condition === "top120" ? 120 : condition === "top12" ? 12 : 0;
+    this.orderLimit = limit;
+    this.livingOrders = limit ? new Map() : null;
+    if (this.livingOrders) {
+      for (const oob of this.activeOobs) {
+        this.livingOrders.set(oob.ruleOrderKey, (this.livingOrders.get(oob.ruleOrderKey) ?? 0) + 1);
+      }
+    }
   }
 
-  recordDeath(oob, cause) {
+  continueTo(condition) {
+    if (!this.endReached || !this.orderLimit) return false;
+    const toTop12 = condition === "top12" && this.orderLimit === 120 && this.livingOrders.size > 12;
+    const toLone = condition === "lone" && this.livingCount > 1;
+    if (!toTop12 && !toLone) return false;
+    this.setEndCondition(condition);
+    this.endReached = false;
+    this.seedWinners = null;
+    return true;
+  }
+
+  get reachedEndCondition() {
+    if (this.endCondition === "lone") return this.livingCount <= 1;
+    return this.livingOrders !== null && this.livingOrders.size <= this.orderLimit;
+  }
+
+  recordDeath(oob, cause, { dropFood = true } = {}) {
+    this.livingCount--;
     const count = oob.storedFood;
     oob.death = { cycle: this.cycle, cause, food: count };
     oob.storedFood = 0;
@@ -328,12 +364,12 @@ export class OobWorld {
       else this.livingOrders.delete(oob.ruleOrderKey);
     }
 
-    return this.dropDeathFood(oob, count);
+    if (dropFood) this.dropDeathFood(oob, count);
+    oob.storedNutrition.length = 0;
   }
 
   dropDeathFood(oob, storedCount) {
     const count = storedCount + 1;
-    let firstDrop;
     for (let i = 0; i < count; i++) {
       const angle = 2 * Math.PI * i / count;
       const particle = new FoodParticle(this.nextFoodId++, oob.body.x, oob.body.y);
@@ -344,21 +380,21 @@ export class OobWorld {
       if (particle.nutrition === BODY_FOOD_VITALITY) particle.fromBody = true;
       this.food.push(particle);
       this.physics.foodGrid?.update(particle, particle);
-      if (i === 0) firstDrop = particle;
     }
-    oob.storedNutrition.length = 0;
-    return firstDrop;
   }
 
-  reset(mode = this.populationMode, { seedSeries = true, seeds = [], startingState } = {}) {
+  reset(mode = this.populationMode, { seedSeries = true, seeds = [], startingState, endCondition = "auto" } = {}) {
     const optionalRules = [...this.rules.byId.keys()].filter(id => !defaultRules.includes(id));
     const exactOrders = !startingState && mode === "permutes" ? shuffle([...permutations(optionalRules)]) : null;
     const total = startingState?.oobs.length ?? exactOrders?.length ?? Number(mode);
     if (mode !== "permutes" && !(total === 12 || total === 120 || (Number.isSafeInteger(total) && total >= 1200))) throw new Error("Unknown population size");
     this.seedWinners = null;
     this.seedLimit = total >= 1200 ? 120 : 12;
-    this.livingOrders = seedSeries && total >= 120 ? new Map() : null;
+    this.foundersPerSeed = total >= 1200 ? 2 : 1;
+    this.qualifiesForSeeds = seedSeries && total >= 120;
+    this.endReached = false;
     this.populationMode = String(mode);
+    this.startingPopulation = total;
     this.scale = Math.sqrt(total / INITIAL_OOB_COUNT);
     this.initialFoodCount = Math.round(INITIAL_FOOD_COUNT * total / INITIAL_OOB_COUNT);
     this.bounds.width = WORLD_BOUNDS.width * this.scale;
@@ -375,12 +411,9 @@ export class OobWorld {
       this.oobs = this.createFounders(positions, optionalRules, exactOrders, seedSeries ? seeds : []);
       this.food = this.createStartingFood(positions);
     }
-    if (this.livingOrders) {
-      for (const oob of this.oobs) {
-        this.livingOrders.set(oob.ruleOrderKey, (this.livingOrders.get(oob.ruleOrderKey) ?? 0) + 1);
-      }
-    }
     this.activeOobs = this.oobs.slice();
+    this.livingCount = this.activeOobs.length;
+    this.setEndCondition(endCondition);
     this.nextFoodId = this.initialFoodCount + 1;
     this.physics.indexWorld(this.oobs, this.food);
     if (!startingState) this.physics.settleBodies(this.oobs);
@@ -389,9 +422,8 @@ export class OobWorld {
   createFounders(startingPositions, optionalRules, exactOrders, bank) {
     const total = startingPositions.length;
     bank = bank.slice(0, this.seedLimit);
-    const copies = total >= 1200 ? 2 : 1;
     const founders = bank.length
-      ? shuffle(Array.from({ length: total }, (_, index) => bank[Math.floor(index / copies)] ?? null))
+      ? shuffle(Array.from({ length: total }, (_, index) => bank[Math.floor(index / this.foundersPerSeed)] ?? null))
       : [];
     const bankKeys = new Set(bank.map(o => o.ruleOrderKey));
     const otherOrders = bank.length ? exactOrders?.filter(order => !bankKeys.has(orderKey(order))) : exactOrders;
@@ -425,12 +457,17 @@ export class OobWorld {
       [...parent.ruleOrder], parent, this.cycle);
     if (!parent.isAlive) {
       this.recordDeath(parent, "Spent remaining vitality on offspring");
+    }
+    if (!child.isAlive) {
       child.death = { cycle: this.cycle, cause: "Born with zero vitality", food: 0 };
       this.dropDeathFood(child, 0);
     }
     if (child.isAlive && this.livingOrders) this.livingOrders.set(child.ruleOrderKey, this.livingOrders.get(child.ruleOrderKey) + 1);
     this.oobs.push(child);
-    if (child.isAlive) this.activeOobs.push(child);
+    if (child.isAlive) {
+      this.activeOobs.push(child);
+      this.livingCount++;
+    }
     if (!this.physics.bodyGrid && this.oobs.length > 12) this.physics.indexWorld(this.oobs, this.food);
     else if (child.isAlive) this.physics.bodyGrid?.update(child, child.body);
     return child;
@@ -598,7 +635,7 @@ export class OobWorld {
     const events = [];
     const activeOobs = this.livingOobs;
 
-    if (this.seedWinners) return { completed: false, events };
+    if (this.endReached) return { completed: false, events };
     if (activeOobs.length === 0) {
       return {
         completed: false,
@@ -611,6 +648,10 @@ export class OobWorld {
       };
     }
 
+    if (this.endCondition !== "auto" && this.reachedEndCondition) {
+      this.finishAtThreshold();
+      return { completed: false, events };
+    }
     this.cycle += 1;
     if (this.cornerFoodEnabled && this.cycle % FOOD_DROP_INTERVAL === 0) {
       const drop = this.depositCornerFood();
@@ -634,12 +675,12 @@ export class OobWorld {
           rule: "time-vitality",
           message: oob.name + " goes dormant as its vitality runs out.",
         });
-        if (this.reachedSeedLimit) break;
+        if (this.reachedEndCondition) break;
       }
     }
 
     for (const oob of shuffle(activeOobs.filter((oob) => oob.isAlive))) {
-      if (this.reachedSeedLimit) break;
+      if (this.reachedEndCondition) break;
       if (!oob.isAlive) {
         continue;
       }
@@ -655,19 +696,21 @@ export class OobWorld {
     }
 
     this.activeOobs = activeOobs.filter(oob => oob.isAlive);
-    if (this.reachedSeedLimit) {
-      const winners = new Map();
-      for (const oob of this.activeOobs) {
-        const other = winners.get(oob.ruleOrderKey);
-        if (!other || oob.age > other.age || (oob.age === other.age && oob.soul < other.soul)) {
-          winners.set(oob.ruleOrderKey, oob);
-        }
-      }
-      this.seedWinners = [...winners.values()].sort((a, b) => b.age - a.age || a.soul - b.soul);
-      if (collectEvents) events.push({action: "system", message: "Seed series complete: " + this.activeOobs.length +
-        " living Oobs represent " + winners.size + " rule orders."});
-    }
+    if (this.reachedEndCondition) this.finishAtThreshold();
     this.physics.settleBodies(this.activeOobs);
     return { completed: true, events };
+  }
+
+  finishAtThreshold() {
+    this.endReached = true;
+    if (!this.cycle || !this.qualifiesForSeeds || !this.livingOrders || this.livingOrders.size < 12) return;
+    const winners = new Map();
+    for (const oob of this.activeOobs) {
+      const other = winners.get(oob.ruleOrderKey);
+      if (!other || oob.age > other.age || (oob.age === other.age && oob.soul < other.soul)) {
+        winners.set(oob.ruleOrderKey, oob);
+      }
+    }
+    this.seedWinners = [...winners.values()].sort((a, b) => b.age - a.age || a.soul - b.soul);
   }
 }

@@ -2,6 +2,7 @@
 export const variables = {
   ruleDepth: ["Rule depth", o => o.ruleDepth],
   offspringCost: ["Offspring cost (%)", o => o.offspringCost],
+  kills: ["Oobs killed", o => o.kills],
   offspringCount: ["Offspring created", o => o.offspringCount],
   attack: ["Attack", o => o.attack],
   defense: ["Defense", o => o.defense],
@@ -45,16 +46,9 @@ function survivalRank(a, b, direction) {
 }
 
 export function summarizeWorld(world, { includeInQuants = true } = {}) {
-  let firstCycle = Infinity, longestLife = 0;
-  function samples(oobs) {
-    return oobs.map(o => Object.fromEntries(
-      Object.entries(variables).map(([key, [, read]]) => [key, read(o)])));
-  }
   const ruleCycles = {}, top = [], bottom = [];
-  for (const oob of world.oobs) {
-    if (oob.death) firstCycle = Math.min(firstCycle, oob.death.cycle);
-    longestLife = Math.max(longestLife, oob.age);
-    if (includeInQuants) {
+  if (includeInQuants) {
+    for (const oob of world.oobs) {
       ruleCycles[oob.ruleOrderKey] = (ruleCycles[oob.ruleOrderKey] ?? 0) + oob.age;
       consider(top, oob, (a, b) => survivalRank(a, b, -1));
       if (oob.death) consider(bottom, oob, (a, b) => survivalRank(a, b, 1));
@@ -62,14 +56,12 @@ export function summarizeWorld(world, { includeInQuants = true } = {}) {
   }
   const seeds = world.seedWinners ? structuredClone(world.seedWinners) : null;
   return {
-    first: samples(world.oobs.filter(o => o.death?.cycle === firstCycle)),
-    longest: samples(world.oobs.filter(o => o.age === longestLife)),
     ruleCycles, top: structuredClone(top), bottom: structuredClone(bottom), seeds,
   };
 }
 
 export function emptySession() {
-  return { completed: 0, longest: {}, first: {}, ruleCycles: {}, top: [], bottom: [], returningSurvivors: [] };
+  return { completed: 0, ruleCycles: {}, top: [], bottom: [], returningSurvivors: [] };
 }
 
 function rankSurvivors(a, b) {
@@ -77,14 +69,14 @@ function rankSurvivors(a, b) {
     b.survivalRecord.cycles - a.survivalRecord.cycles || a.run - b.run || a.soul - b.soul;
 }
 
-function recordSeed(session, winner) {
+function recordSeed(session, winner, run) {
   const previous = winner.survivalRecord;
   const survivalRecord = {
-    id: previous?.id ?? session.completed + "/" + winner.soul,
+    id: previous?.id ?? run + "/" + winner.soul,
     runs: (previous?.runs ?? 0) + 1,
     cycles: (previous?.cycles ?? 0) + winner.age,
   };
-  const seed = { ...winner, run: session.completed, survivalRecord };
+  const seed = { ...winner, run, survivalRecord };
   updateSurvivorBoard(session.returningSurvivors, seed);
   return seed;
 }
@@ -99,27 +91,19 @@ export function updateSurvivorBoard(board, seed) {
   consider(board, seed, rankSurvivors, 120);
 }
 
-export function addResult(session, result, { includeInQuants = true } = {}) {
-  session.completed++;
-  for (const group of ["longest", "first"]) {
-    for (const sample of result[group]) {
-      for (const [key, value] of Object.entries(sample)) {
-        const counts = session[group][key] ??= {};
-        counts[value] = (counts[value] ?? 0) + 1;
-      }
-    }
-  }
+export function addResult(session, result, { includeInQuants = true, existingRun } = {}) {
+  const run = existingRun ?? ++session.completed;
   if (includeInQuants) {
     for (const [key, cycles] of Object.entries(result.ruleCycles)) {
       session.ruleCycles[key] = (session.ruleCycles[key] ?? 0) + cycles;
     }
     for (const [group, direction] of [["top", -1], ["bottom", 1]]) {
       for (const oob of result[group]) {
-        consider(session[group], { ...oob, run: session.completed }, (a, b) => survivalRank(a, b, direction));
+        consider(session[group], { ...oob, run }, (a, b) => survivalRank(a, b, direction));
       }
     }
   }
-  return result.seeds?.map(winner => recordSeed(session, winner)) ?? [];
+  return result.seeds?.map(winner => recordSeed(session, winner, run)) ?? [];
 }
 
 export function rankRules(totals) {

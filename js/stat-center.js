@@ -7,18 +7,33 @@ import { addResult, emptySession, rankRules, updateSurvivorBoard, variables } fr
 export function createStatCenter(world, inspectOob, refreshReadyWorld) {
   const session = emptySession();
   const selector = document.querySelector("#seed-mode");
-  const modeError = document.querySelector("#seed-mode-error");
   let mode = "series";
   selector.value = mode;
   let latestSeeds = [];
   let latestSimulationSeeds = [];
+  function rankedSeeds(selectedMode, board) {
+    return board.slice(0, selectedMode === "survivors12" ? 12 : 120);
+  }
+
   function seedSettings() {
-    if (mode === "random") return { seedSeries: false, seeds: [] };
-    const seeds = mode === "survivors" ? session.returningSurvivors.slice() : latestSeeds;
+    const seeds = mode === "series" ? latestSeeds : rankedSeeds(mode, session.returningSurvivors);
     return { seedSeries: true, seeds };
   }
+  function renderSeedProjection() {
+    const limit = mode === "survivors12" ? Math.min(12, world.seedLimit) : world.seedLimit;
+    const available = Math.min(seedSettings().seeds.length, limit);
+    const seeded = available * world.foundersPerSeed;
+    const random = world.startingPopulation - seeded;
+    const source = mode === "series" ? "the last qualifying run" : "the survivor leaderboard";
+    document.querySelector("#seed-projection").textContent =
+      `Next world · ${seeded.toLocaleString()} seeded / ${random.toLocaleString()} random founders`;
+    document.querySelector("#seed-source-detail").textContent =
+      `Using ${available} of up to ${limit} seeds from ${source}, with ${world.foundersPerSeed} founder${world.foundersPerSeed === 1 ? "" : "s"} per seed.`;
+  }
+
   const panel = document.querySelector("#distribution-panel");
-  const group = document.querySelector("#distribution-group");
+  const groupTabs = [...document.querySelectorAll("[data-distribution]")];
+  let group = groupTabs[0];
   const variable = document.querySelector("#distribution-variable");
   const histogram = document.querySelector("#distribution");
   const total = document.querySelector("#session-total");
@@ -30,8 +45,15 @@ export function createStatCenter(world, inspectOob, refreshReadyWorld) {
   function render() {
     total.textContent = session.completed.toLocaleString() + " completed simulations this session";
     if (!panel.open) return;
-    let counts = Object.entries(session[group.value][variable.value] ?? {});
-    let bin = variables[variable.value][2];
+    const survivors = session.returningSurvivors.slice(0, Number(group.dataset.distribution));
+    const [, readValue, binSize] = variables[variable.value];
+    const frequencies = new Map();
+    for (const survivor of survivors) {
+      const value = String(readValue(survivor));
+      frequencies.set(value, (frequencies.get(value) ?? 0) + 1);
+    }
+    let counts = [...frequencies];
+    let bin = binSize;
     if (counts.length >= 12 && counts.every(([value]) => Number.isInteger(Number(value)))) {
       const values = counts.map(([value]) => Number(value));
       const unit = bin || 1;
@@ -47,10 +69,10 @@ export function createStatCenter(world, inspectOob, refreshReadyWorld) {
     }
     counts.sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true }));
     const peak = Math.max(1, ...counts.map(([, n]) => n));
-    const samples = counts.reduce((sum, [, n]) => sum + n, 0);
+    const samples = survivors.length;
     document.querySelector("#distribution-samples").textContent = samples
-      ? samples.toLocaleString() + " Oobs · same-cycle ties included"
-      : "Complete a simulation to see its distribution.";
+      ? samples + (samples === 1 ? " ranked survivor" : " ranked survivors") + " · current leaderboard"
+      : "Oobs enter the leaderboard after surviving two qualifying runs.";
     histogram.replaceChildren(...counts.map(([value, n]) => {
       const row = document.createElement("li");
       const name = document.createElement("span");
@@ -78,7 +100,7 @@ export function createStatCenter(world, inspectOob, refreshReadyWorld) {
   }
 
   function renderQuants() {
-    const showSeeds = mode !== "random" && latestSimulationSeeds.length > 0;
+    const showSeeds = latestSimulationSeeds.length > 0;
     document.querySelector("#seed-source").textContent = showSeeds
       ? "Seed representatives from run " + latestSimulationSeeds[0].run : "";
     const rules = rankRules(session.ruleCycles);
@@ -118,15 +140,30 @@ export function createStatCenter(world, inspectOob, refreshReadyWorld) {
     return row;
   }
 
+  // Only foreground runs contribute to Quants. Rebuild their latest finish
+  // from the pre-run totals while retaining batch completions and seed history.
+  let foreground;
   function record(result, { fromBatch = false } = {}) {
-    const seeds = addResult(session, result, { includeInQuants: !fromBatch });
-    if (seeds.length >= 12) latestSeeds = seeds;
-    if (session.returningSurvivors.length >= 12) modeError.textContent = "";
+    let existingRun;
     if (!fromBatch) {
-      if (seeds.length >= 12) latestSimulationSeeds = seeds.slice(0, 12);
+      if (foreground?.firstFounder === world.oobs[0]) {
+        existingRun = foreground.run;
+      } else {
+        foreground = { firstFounder: world.oobs[0], run: session.completed + 1,
+          ruleCycles: session.ruleCycles, top: session.top, bottom: session.bottom };
+      }
+      session.ruleCycles = { ...foreground.ruleCycles };
+      session.top = foreground.top.slice();
+      session.bottom = foreground.bottom.slice();
+    }
+    const seeds = addResult(session, result, { includeInQuants: !fromBatch, existingRun });
+    if (seeds.length >= 12) latestSeeds = seeds;
+    if (!fromBatch) {
+      latestSimulationSeeds = seeds.slice(0, 12);
       renderQuants();
     }
     renderSurvivors();
+    renderSeedProjection();
     render();
     return seeds;
   }
@@ -146,7 +183,7 @@ export function createStatCenter(world, inspectOob, refreshReadyWorld) {
     buttons.forEach(button => { button.disabled = false; });
     stop.hidden = true;
     status.textContent = message;
-    if (mode !== "random" && latestSeeds !== seedsAtBatchStart) refreshReadyWorld();
+    if (latestSeeds !== seedsAtBatchStart) refreshReadyWorld();
   }
 
   function start(size) {
@@ -219,14 +256,14 @@ export function createStatCenter(world, inspectOob, refreshReadyWorld) {
           history.runs++;
           history.cycles += data.cycles;
           const seeds = record(data.result, { fromBatch: true });
-          if (batchMode === "survivors") {
+          if (batchMode !== "series") {
             if (sequence) {
               for (const seed of seeds) updateSurvivorBoard(survivors, seed);
-              streamSettings.seeds = survivors;
+              streamSettings.seeds = rankedSeeds(batchMode, survivors);
             } else {
-              streamSettings.seeds = session.returningSurvivors.slice();
+              streamSettings.seeds = rankedSeeds(batchMode, session.returningSurvivors);
             }
-          } else if (batchMode === "series" && seeds.length >= 12) {
+          } else if (seeds.length >= 12) {
             streamSettings.seeds = seeds;
           }
           streamCompleted++;
@@ -250,19 +287,34 @@ export function createStatCenter(world, inspectOob, refreshReadyWorld) {
 
   buttons.forEach(button => button.onclick = () => start(Number(button.dataset.batch)));
   panel.addEventListener("toggle", render);
-  group.addEventListener("change", render);
+  for (const tab of groupTabs) {
+    tab.addEventListener("click", () => {
+      group = tab;
+      for (const item of groupTabs) {
+        item.tabIndex = item === tab ? 0 : -1;
+        item.setAttribute("aria-selected", String(item === tab));
+      }
+      document.querySelector("#distribution-chart").setAttribute("aria-labelledby", tab.id);
+      render();
+    });
+    tab.addEventListener("keydown", event => {
+      let next;
+      if (event.key === "Home") next = groupTabs[0];
+      else if (event.key === "End") next = groupTabs[groupTabs.length - 1];
+      else if (event.key === "ArrowLeft" || event.key === "ArrowRight") next = groupTabs.find(item => item !== tab);
+      else return;
+      event.preventDefault();
+      next.focus();
+      next.click();
+    });
+  }
   variable.addEventListener("change", render);
   render();
   selector.addEventListener("change", () => {
-    if (selector.value === "survivors" && session.returningSurvivors.length < 12) {
-      selector.value = mode;
-      modeError.textContent = "Top survivors needs 12 ranked Oobs. Run more cycles in 12 seed series with at least 120 founders first.";
-      return;
-    }
     mode = selector.value;
-    modeError.textContent = "";
+    renderSeedProjection();
     renderQuants();
     refreshReadyWorld();
   });
-  return { record, seedSettings };
+  return { record, seedSettings, renderSeedProjection };
 }
