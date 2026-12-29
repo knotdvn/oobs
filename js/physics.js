@@ -1,3 +1,4 @@
+import { motionMath } from "./replay.js";
 const CONTACT_TOLERANCE = 1.5;
 const COLLISION_ELASTICITY = 0.45;
 
@@ -88,36 +89,52 @@ export class PhysicsSystem {
   perceive(oob, oobs, foodParticles) {
     const body = oob.body;
     const sight = oob.perceptionRadius;
-    const foodRange = oob.ruleOrder.includes("seek-food") ? sight : 0;
+    const remembers = oob.ruleOrder.includes("recall-food");
+    const foodRange = remembers || oob.ruleOrder.includes("seek-food") ? sight : 0;
+    let nextFood = null, nextDistance = Infinity;
     const oobRange = oob.ruleOrder.includes("approach-oob") ? sight : 0;
     const touchingFood = [];
-    let fightTarget = null, storeTarget = null;
+    let fightTarget = null, forageTarget = null;
     let touchingOob = false;
     const reach = Math.max(CONTACT_TOLERANCE, oob.movement / 2) + 1e-9;
-    const storeReach = oob.storedFood < oob.storageCapacity && oob.ruleOrder.includes("store-food") ? reach : 0;
-    let storeDistance = Infinity;
+    let forageDistance = Infinity;
     let nearestFood = null, nearestOob = null;
     let foodDistance = Infinity, oobDistance = Infinity;
 
-    const foodSearch = Math.max(foodRange, body.radius + 5 + Math.max(CONTACT_TOLERANCE, storeReach));
+    const foodSearch = Math.max(foodRange, body.radius + 5 + reach);
     for (const food of this.foodGrid?.nearby(body, foodSearch) ?? foodParticles) {
       const dx = food.x - body.x, dy = food.y - body.y;
       const contact = body.radius + food.radius + CONTACT_TOLERANCE;
-      const storeRange = Math.min(sight, body.radius + food.radius + storeReach);
-      const range = Math.max(contact, foodRange, storeRange);
+      const forageRange = Math.min(sight, body.radius + food.radius + reach);
+      const range = Math.max(contact, foodRange, forageRange);
       if (Math.abs(dx) > range || Math.abs(dy) > range) continue;
       const distance = Math.hypot(dx, dy);
       if (distance <= contact) touchingFood.push(food);
-      if (storeReach && distance <= storeRange && distance < storeDistance) {
-        storeTarget = food;
-        storeDistance = distance;
+      if (distance <= forageRange && distance < forageDistance) {
+        forageTarget = food;
+        forageDistance = distance;
       }
       if (distance <= foodRange && distance < foodDistance) {
+        nextDistance = foodDistance;
+        nextFood = nearestFood;
         foodDistance = distance;
         nearestFood = food;
+      } else if (remembers && distance <= sight && distance < nextDistance) {
+        nextDistance = distance;
+        nextFood = food;
       }
     }
 
+    if (remembers) {
+      // Remember coordinates only. A distant meal disappearing cannot notify the Oob.
+      const target = nearestFood === (touchingFood[0] ?? forageTarget) ? nextFood : nearestFood;
+      const memory = oob.foodMemory;
+      if (target) {
+        if (memory?.id !== target.id) oob.foodMemory = {id: target.id, x: target.x, y: target.y};
+      } else if (memory && distanceBetween(body, memory) <= sight) {
+        oob.foodMemory = null;
+      }
+    }
     const canFight = oob.ruleOrder.includes("fight");
     if (oobRange || canFight) {
       // Allow coordinate roundoff at the inclusive edge of attack reach.
@@ -140,7 +157,7 @@ export class PhysicsSystem {
         }
       }
     }
-    return { touchingFood, storeTarget, fightTarget, nearestFood, nearestOob, touchingOob };
+    return { touchingFood, forageTarget: touchingFood[0] ?? forageTarget, fightTarget, nearestFood, nearestOob, touchingOob };
   }
 
   moveOob(oob, desiredMovement, allOobs) {
@@ -242,8 +259,8 @@ export class PhysicsSystem {
 
     if (distance === 0) {
       const angle = ((first.id + second.id) % 12) * (Math.PI / 6);
-      normalX = Math.cos(angle);
-      normalY = Math.sin(angle);
+      normalX = motionMath.cos(angle);
+      normalY = motionMath.sin(angle);
     } else {
       normalX = deltaX / distance;
       normalY = deltaY / distance;

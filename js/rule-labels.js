@@ -1,6 +1,10 @@
 import { RULE_WORDS } from "./rules.js";
 
 const categories = {
+  "settle-away": "movement",
+  "recall-food": "movement", "stay-home": "storage",
+  "build-home": "storage", "return-home": "movement",
+  "deposit-home": "storage", "withdraw-home": "storage",
   "eat-fresh": "eating",
   "eat-stored": "eating",
   "store-food": "storage",

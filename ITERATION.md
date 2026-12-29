@@ -1,0 +1,10 @@
+# Starting a new Oobs attempt
+
+The project root is the live attempt. Numbered folders preserve runnable snapshots. Serve the root over HTTP so modules and workers load.
+
+1. Run the [browser and Node verification checks](MAINTENANCE.md#verification-before-archiving). Finish the outgoing changelog. Repeat the browser and engine measurements in the previous attempt’s PERFORMANCE.md. Record the environment, trial times, cycle counts and guards. Keep interrupted trials separate.
+2. Add the outgoing measurements to performance.html. Point the headline at the new browser series, check workload labels and score calculations, and retain historical data.
+3. Create a new, unused attemptN directory. Copy index.html, stats.html, performance.html, README.md, MAINTENANCE.md, ITERATION.md, PERFORMANCE.md, wasm.md, assets/, css/, js/, node/ and tests/ into it. Include benchmarks/node-browser.mjs and any other scripts needed to reproduce the outgoing measurements. Include any future runtime dependencies. Keep Git metadata, hosting configuration and other attempts at the root.
+4. Update the archive’s navigation and relative links. Check test imports of earlier attempts. For example, the archived tests/efficiency.mjs needs ../../attempt4/js/simulation.js to reach its reference engine. Point the preceding archive’s forward links at the new archive. Point the new archive’s forward links to the homepage. Leave archived simulation code unchanged.
+5. Advance the homepage number, title, previous links, README and stats model. Start a fresh changelog and performance record referencing the outgoing archive. Carry over the same engine and interface until new work begins.
+6. Verify the root and archived engines match, check local links and exercise playback, batch workers, charts, terminal and performance filters at desktop and mobile widths. Run the archived tests and a small Node batch from the archive directory. Check that hosting exclusions cover archived Node tooling and private research outputs. Keep source data distinct from new measurements.

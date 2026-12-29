@@ -1,0 +1,523 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta
+      name="description"
+      content="Oobs is a tiny, agent-based world with rules, movement, collision physics, and food."
+    >
+    <meta name="theme-color" content="#f3f0e8">
+    <title>Oobs — Attempt 4</title>
+    <link rel="icon" href="assets/oob-mark.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="css/styles.css">
+    <script src="js/app.js" type="module"></script>
+  </head>
+  <body>
+    <nav class="attempt-numbers" aria-label="Oobs attempts">
+      <a class="attempt-number attempt-next" href="../index.html" aria-label="Open Attempt 5">5</a>
+      <span class="attempt-number attempt-current" aria-current="page" aria-label="Attempt 4">4</span>
+      <a class="attempt-number attempt-previous" href="../attempt3/" aria-label="Open Attempt 3">3</a>
+    </nav>
+    <a class="skip-link" href="#simulation">Skip to the simulation</a>
+
+    <main id="simulation" aria-label="Oobs simulation">
+      <section class="control-bar" aria-label="World and batch controls">
+        <div class="control-actions">
+          <button class="button tool" id="world-menu" type="button" title="World size and seed mode" aria-label="World size and seed mode" popovertarget="world-settings"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg><span id="world-size">1,200</span></button>
+          <button class="button tool" id="batch-menu" type="button" title="Batch simulations" aria-label="Batch simulations" popovertarget="batch-settings"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5"/></svg><span>Batch</span></button>
+          <div class="setting-pair">
+            <label class="tool switch-icon" title="Seasonal food · Add 2.5% every 100 cycles, rotating clockwise from the top left"><input id="corner-food" type="checkbox" role="switch" aria-label="Seasonal food" autocomplete="off"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20L16 8M6 18C1 6 14 7 20 3c1 9-1 19-14 15Z"/></svg></label>
+            <button class="info-dot" type="button" aria-label="About Seasonal food" popovertarget="corner-food-info">i</button>
+            <div class="toolbar-popup setting-info" id="corner-food-info" popover>
+              <strong>Seasonal food</strong>
+              <p>Every 100 cycles, 2.5% of the starting food is scattered near one corner, rounded to the nearest piece. Deposits start at the top left and rotate clockwise. This affects the current world and future batches.</p>
+            </div>
+          </div>
+        </div>
+        <div class="toolbar-popup" id="world-settings" popover aria-label="World settings">
+          <fieldset class="population-controls">
+            <legend>World setup</legend>
+            <div class="world-options">
+              <button type="button" class="button" data-population="12" aria-pressed="false">12 Oobs</button>
+              <button type="button" class="button" data-population="120" aria-pressed="false">120 Oobs</button>
+              <button type="button" class="button" data-population="1200" aria-pressed="true">1,200 Oobs</button>
+              <label class="seed-mode-label">Seed mode
+                <select id="seed-mode" autocomplete="off" aria-describedby="seed-unlock">
+                  <option value="series" selected>Seed mode</option>
+                  <option value="survivors12" disabled>Top survivors 12</option>
+                  <option value="survivors120" disabled>Top survivors 120</option>
+                </select>
+              </label>
+            </div>
+            <div class="seed-chart">
+              <strong id="finish-title"></strong>
+              <p id="finish-detail"></p>
+              <p id="batch-finish-detail"></p>
+            </div>
+            <p id="seed-unlock">Both Top survivors modes unlock when an Oob qualifies twice.</p>
+            <p>Changing size or seed mode stops playback. Press Play or Reset to use the new setup. Active batches keep their settings.</p>
+            <div class="seed-chart">
+              <strong id="seed-projection"></strong>
+              <p id="seed-source-detail"></p>
+            </div>
+          </fieldset>
+        </div>
+        <div class="toolbar-popup" id="batch-settings" popover aria-label="Batch simulations">
+          <strong>Run simulations</strong>
+          <p id="batch-details"></p>
+          <div class="batch-options" aria-label="Batch simulations">
+            <div class="setting-pair">
+              <label class="sequence-option"><input type="checkbox" id="batch-sequence" checked> Sequence</label>
+              <button class="info-dot" type="button" aria-label="About Sequence" popovertarget="batch-sequence-info">i</button>
+              <div class="toolbar-popup setting-info" id="batch-sequence-info" popover>
+                <strong>Sequence</strong>
+                <p>Up to four workers start with identical worlds and carry their own winners into later runs. Results are pooled. Turn this off to use shared seed history for the next batch.</p>
+              </div>
+            </div>
+            <button class="button" data-batch="1">Run 1</button>
+            <button class="button" data-batch="10">Run 10</button>
+            <button class="button" data-batch="100">Run 100</button>
+            <button class="button" data-batch="1000">Run 1,000</button>
+            <button class="button" data-batch="10000">Run 10,000</button>
+          </div>
+        </div>
+        <div id="setting-toast" role="status" aria-live="polite" popover="manual"></div>
+        <div class="batch-feedback">
+          <button type="button" class="button tool" id="batch-disclosure" aria-controls="batch-progress"
+            aria-expanded="true" aria-label="Batch progress" title="Collapse batch progress" hidden>
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 9l7 7 7-7"/></svg>
+          </button>
+          <p id="batch-status" role="status"></p>
+          <div id="batch-progress" hidden>
+            <span id="batch-spinner" aria-hidden="true"></span>
+            <progress id="batch-cycle-bar" aria-label="Estimated batch cycle progress" aria-describedby="batch-cycle-count"></progress>
+            <span id="batch-cycle-count"></span>
+          </div>
+          <button class="button tool" id="batch-stop" aria-label="Stop batch" title="Stop batch" hidden>
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>
+          </button>
+        </div>
+      </section>
+
+      <div class="workspace">
+        <div class="environment-column">
+          <section class="panel environment-panel" aria-label="Simulation">
+            <button id="simulation-toggle" type="button" aria-expanded="false" aria-controls="simulation-body">
+              <span class="simulation-title"><img src="assets/oob-mark.svg" alt="" width="30" height="30">Simulation</span>
+              <span class="world-disclosure">
+                <span class="show-world">Show world</span><span class="hide-world">Hide world</span>
+                <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 6 5 5 5-5"/></svg>
+              </span>
+              <span class="world-summary">
+                <span>Living <strong id="living-count">1200/1200</strong></span>
+                <span>Cycle <strong id="cycle-count">0</strong></span>
+                <span>Food <strong id="food-count">10000</strong></span>
+              </span>
+            </button>
+            <div class="simulation-tools" role="group" aria-label="Simulation controls">
+              <div class="control-actions">
+                <button class="button tool button--primary" id="toggle-run" type="button" title="Run simulation" aria-label="Run simulation" aria-pressed="false"><svg class="idle-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4v16l13-8z"/></svg><svg class="active-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg></button>
+                <button class="button tool" id="step-cycle" type="button" title="Step one cycle" aria-label="Step one cycle"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5v14l10-7zM19 5v14"/></svg></button>
+                <button class="button tool" id="reset-world" type="button" title="Reset world" aria-label="Reset world"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10a8 8 0 1 1 1 7M4 4v6h6"/></svg></button>
+                <button class="button tool" id="simulation-fullscreen" type="button" title="Full screen" aria-label="Full screen" aria-pressed="false"><svg class="idle-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/></svg><svg class="active-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4v5H4m16 0h-5V4M4 15h5v5m6 0v-5h5"/></svg></button>
+              </div>
+              <div class="playback-options">
+                <label class="speed-label" title="Cycle speed"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17a10 10 0 0 1 18 0M12 17l5-7M3 17h2m14 0h2"/></svg>
+                  <select id="cycle-speed" aria-label="Cycle speed">
+                    <option value="640">¼×</option>
+                    <option value="320">½×</option>
+                    <option value="160">1×</option>
+                    <option value="80">2×</option>
+                    <option value="40">4×</option>
+                    <option value="16" selected>10×</option>
+                    <option value="warp">Warp Speed</option>
+                    <option value="fastest">Fastest</option>
+                  </select>
+                </label>
+                <label class="speed-label" title="End simulation at"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21V4m0 1c5-5 9 4 15-1v10c-6 5-10-4-15 1"/></svg>
+                  <select id="end-condition" aria-label="End simulation at">
+                    <option value="top120">Top 120</option>
+                    <option value="top12" selected>Top 12</option>
+                    <option value="lone">Lone survivor</option>
+                  </select>
+                </label>
+                <div class="setting-pair">
+                  <label class="tool switch-icon" title="Generational Run · Loop worlds seeded by surviving rule orders"><input id="generational-run" type="checkbox" role="switch" aria-label="Generational Run" autocomplete="off"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10V8a3 3 0 0 1 3-3h12l-3-3m0 6 3-3M20 14v2a3 3 0 0 1-3 3H5l3 3m0-6-3 3"/></svg></label>
+                  <button class="info-dot" type="button" aria-label="About Generational Run" popovertarget="generational-run-info">i</button>
+                  <div class="toolbar-popup setting-info" id="generational-run-info" popover>
+                    <strong>Generational Run</strong>
+                    <p>At each finish, the next world starts automatically with the oldest survivor from each remaining rule order. Each supplies one founder, or two at 1,200 Oobs and above. Turn this off to stop at the next finish.</p>
+                  </div>
+                </div>
+              </div>
+              <p class="world-status" id="world-status" aria-live="polite">World ready</p>
+            </div>
+            <div id="simulation-body" hidden>
+              <div class="canvas-shell">
+                <canvas
+                  id="world-canvas"
+                  width="1200"
+                  height="700"
+                  tabindex="0"
+                  aria-describedby="canvas-instructions"
+                >
+                  This simulation requires a browser with canvas support.
+                </canvas>
+              </div>
+              <footer>
+                <div class="field-footer-row">
+                  <p class="canvas-instructions" id="canvas-instructions">
+                    Click an Oob to inspect it and highlight its clone family. Click empty ground to clear the highlight, or use the arrow keys to select another Oob.
+                  </p>
+                  <div class="canvas-key">
+                    <span><i class="key-dot key-dot--food"></i> Food</span>
+                    <span><i class="key-dot key-dot--body-food"></i> Food from a dead Oob</span>
+                    <span><i class="key-dot key-dot--oob"></i> Oob</span>
+                  </div>
+                </div>
+                <div class="canvas-key family-key" id="family-key" aria-label="Selected family generations" hidden></div>
+              </footer>
+            </div>
+          </section>
+          <details class="panel chart-panel">
+            <summary>Timeline &amp; Quants</summary>
+            <div class="timeline-tabs" role="tablist" aria-label="Simulation history">
+              <button type="button" role="tab" id="chart-title" aria-controls="timeline-content" aria-selected="true">Timeline</button>
+              <button type="button" role="tab" id="quants-tab" aria-controls="quants-panel" aria-selected="false" tabindex="-1">Quants</button>
+            </div>
+            <section role="tabpanel" id="timeline-content" aria-labelledby="chart-title">
+            <header class="panel-header">
+              <div class="chart-controls">
+                <label>View <select id="chart-view">
+                  <option value="timeline">Timeline</option><option value="bars">Compare Oobs</option>
+                </select></label>
+                <label>Y axis <select id="chart-stat"></select></label>
+              </div>
+            </header>
+            <div class="chart-scroll">
+              <div class="chart-plot">
+                <canvas id="history-chart" role="img" aria-label="Vitality by cycle"></canvas>
+                <div id="death-markers"></div>
+              </div>
+            </div>
+            <div id="chart-legend" aria-label="Oob legend"></div>
+            <p id="death-detail" role="status" hidden></p>
+            </section>
+            <section role="tabpanel" id="quants-panel" aria-labelledby="quants-tab" hidden>
+              <div class="live-rankings" aria-label="Current world leaders">
+                <section><h3>Oobs killed</h3><ol data-live-rank="kills"></ol></section>
+                <section><h3>Living clones</h3><ol data-live-rank="living"></ol></section>
+                <section><h3>Total clones</h3><ol data-live-rank="total"></ol></section>
+                <section><h3>Food eaten from storage</h3><ol data-live-rank="storedMeals"></ol></section>
+              </div>
+              <div class="leaderboards">
+                <details open>
+                  <summary>Top Oobs</summary>
+                  <small id="seed-source"></small>
+                  <ol id="top-oobs"></ol>
+                </details>
+                <details open>
+                  <summary>Top Rules</summary>
+                  <ol id="top-rules"></ol>
+                </details>
+                <details>
+                  <summary>Bottom Oobs</summary>
+                  <ol id="bottom-oobs"></ol>
+                </details>
+                <details>
+                  <summary>Bottom Rules</summary>
+                  <ol id="bottom-rules"></ol>
+                </details>
+              </div>
+            </section>
+            <p id="timeline-summary"></p>
+          </details>
+          <button class="sidebar-toggle" id="sidebar-toggle" type="button"
+            aria-controls="right-sidebar" aria-expanded="false">Show sidebar</button>
+        </div>
+
+        <div class="right-rail" id="right-sidebar" hidden>
+          <section id="rule-panel" class="panel rulebook" aria-labelledby="rules-title">
+            <header class="rail-header rail-header--split">
+              <div>
+                <p class="eyebrow">Decision maker</p>
+                <h2 id="rules-title">All rules</h2>
+
+              </div>
+              <button class="pane-toggle" type="button" aria-label="All rules"
+                aria-controls="rule-body" aria-expanded="false">+</button>
+            </header>
+            <div id="rule-body" hidden>
+              <p class="rule-count-key">Each living Oob uses the first applicable rule in its own order. Select a rule for details. Yellow numbers count selections across all Oobs since reset, including attempts blocked before contact.</p>
+              <ol class="rule-list world-rules" aria-labelledby="rules-title">
+                <li>
+                  <button type="button" class="rule-trigger" data-rule-info="eat-fresh" aria-haspopup="dialog">Forage and Feed</button>
+                  <b id="eat-rule-count" data-world-rule="eat-fresh">0</b>
+                </li>
+                <li>
+                  <button type="button" class="rule-trigger" data-rule-info="eat-stored" aria-haspopup="dialog">Feed from Storage</button>
+                  <b id="eat-stored-rule-count" data-world-rule="eat-stored">0</b>
+                </li>
+                <li>
+                  <button type="button" class="rule-trigger" data-rule-info="store-food" aria-haspopup="dialog">Forage and Storage</button>
+                  <b id="store-rule-count" data-world-rule="store-food">0</b>
+                </li>
+                <li>
+                  <button type="button" class="rule-trigger" data-rule-info="fight" aria-haspopup="dialog">Fight</button>
+                  <b id="fight-rule-count" data-world-rule="fight">0</b>
+                </li>
+                <li><button type="button" class="rule-trigger" data-rule-info="offspring" aria-haspopup="dialog">Create Offspring</button><b data-world-rule="offspring">0</b></li>
+                <li><button type="button" class="rule-trigger" data-rule-info="seek-food" aria-haspopup="dialog">Seek Food</button><b data-world-rule="seek-food">0</b></li>
+                <li><button type="button" class="rule-trigger" data-rule-info="approach-oob" aria-haspopup="dialog">Seek Oob</button><b data-world-rule="approach-oob">0</b></li>
+                <li><button type="button" class="rule-trigger" data-rule-info="explore" aria-haspopup="dialog">Explore</button><b data-world-rule="explore">0</b></li>
+              </ol>
+            </div>
+          </section>
+
+          <aside id="log-panel" class="panel log-panel" aria-labelledby="log-title">
+            <header class="rail-header rail-header--split">
+              <div>
+                <p class="eyebrow">Field notes</p>
+                <h2 id="log-title">World log</h2>
+              </div>
+              <button class="pane-toggle" type="button" aria-label="World log"
+                aria-controls="log-body" aria-expanded="false">+</button>
+            </header>
+            <div id="log-body" hidden>
+              <button class="text-button" id="clear-log" type="button">
+                Clear
+              </button>
+            <ol
+              class="event-log"
+              id="event-log"
+              aria-live="polite"
+              aria-relevant="additions"
+            ></ol>
+            </div>
+          </aside>
+        </div>
+      </div>
+      <details class="panel terminal" id="terminal" open>
+        <summary>Oob terminal <output></output></summary>
+        <div class="terminal-tools">
+          <div class="notice-filters" role="group" aria-label="Notification types"></div>
+          <a href="stats.html">Stats model ↗</a>
+        </div>
+        <div class="terminal-log" role="log" aria-label="Simulation commentary" tabindex="0"></div>
+        <button class="jump-live" type="button" hidden>↓ Latest</button>
+        <form>
+          <label for="terminal-input">you &gt;</label>
+          <input id="terminal-input" placeholder="Ask /world or /help" autocomplete="off" maxlength="80" spellcheck="false">
+          <button type="submit">Send ↵</button>
+        </form>
+        <div class="terminal-commands">
+          <button data-command>/insights</button><button data-command>/insights batch</button>
+          <button data-command>/world</button><button data-command>/food</button><button data-command>/roles</button>
+          <button data-command>/honors</button><button data-command>/leaders</button><button data-command>/rules</button><button data-command>/lift</button>
+          <button data-command>/dynasties</button><button data-command>/evolution</button><button data-command>/help</button>
+        </div>
+      </details>
+      <section class="panel session-panel" aria-labelledby="session-heading">
+        <h2 id="session-heading">Aggregates Over Time</h2>
+        <p id="session-total"></p>
+        <div class="leaderboards">
+          <section class="survivor-board">
+            <h3>Top survivors</h3>
+            <p id="survivor-empty">Oobs appear here after qualifying twice. To carry winners forward, enable Generational Run or choose Seed mode under the globe and run a batch of 10 or more with at least 120 Oobs.</p>
+            <ol id="returning-survivors"></ol>
+          </section>
+        </div>
+        <details id="distribution-panel">
+          <summary>Survival distributions</summary>
+          <div class="chart-controls">
+            <div class="distribution-tabs" role="tablist" aria-label="Survival group">
+              <button type="button" role="tab" id="dist-top12" data-distribution="12" aria-selected="true" aria-controls="distribution-chart">Top 12</button>
+              <button type="button" role="tab" id="dist-top120" data-distribution="120" aria-selected="false" aria-controls="distribution-chart" tabindex="-1">Top 120</button>
+            </div>
+            <label>Variable <select id="distribution-variable"></select></label>
+            <button type="button" class="button" id="analyze-distribution">Analyze in terminal</button>
+          </div>
+          <div id="distribution-chart" role="tabpanel" aria-labelledby="dist-top12" tabindex="0">
+            <p id="distribution-samples"></p>
+            <ul id="distribution" aria-label="Oob count and percentage by value"></ul>
+          </div>
+        </details>
+      </section>
+      <section class="panel changelog" aria-labelledby="changelog-title">
+        <h2 id="changelog-title">Changelog</h2>
+        <p><strong>Attempt 4 · Changes from Attempt 3</strong></p>
+        <h3>Simulation and batch controls</h3>
+        <ul>
+          <li>An animated Oob and a Show world button mark the Simulation header. Playback, speed, finish and Generational Run controls stay visible when the world is collapsed.</li>
+          <li>The yellow toolbar fits shared settings and batch progress on one line. Open Batch to choose a run count and Sequence. Collapse the progress bar to keep just the run count and Stop button visible during a batch.</li>
+          <li>Seasonal food, Generational Run and Sequence show a brief confirmation when toggled. Select the info icon beside a setting to read how it works.</li>
+        </ul>
+        <h3>World setup and seeding</h3>
+        <ul>
+          <li>Open the globe to see how many founders are seeded or random and when the simulation and batches will end. Changing size or seed mode stops playback until you press Play or Reset. Active batches keep their settings.</li>
+          <li>New sessions start with 1,200 Oobs, Seed mode and a Top 12 finish. Top survivors 12 and 120 unlock when the first Oob qualifies twice.</li>
+          <li>Stop at 120, 12 or one distinct living rule order. Top 120 requires 1,200 founders and Top 12 requires 120. Choose a smaller target to continue the same world.</li>
+          <li>Warp Speed keeps the animation visible. Generational Run starts the next world with the oldest survivor from each qualifying rule order.</li>
+          <li>Optional seasonal deposits add 2.5% of the starting food every 100 cycles, rotating clockwise from the top left.</li>
+        </ul>
+        <h3>Rules and families</h3>
+        <ul>
+          <li>Oobs can move up to half a step to eat or store food on contact. Seek Food no longer applies when food is already within reach. Select any rule in the World Book or inspector for details.</li>
+          <li>A combat kill restores up to 400 vitality to the winner and leaves no food. The inspector tracks kills.</li>
+          <li>Offspring inherit 75% of the parent’s remaining vitality after the birth cost, rounded down to the nearest 100. Bottom Oobs excludes offspring born dormant.</li>
+          <li>Short names such as Pip·2·A1 show the founder, generation, parent code and birth order. The inspector identifies the parent and founder.</li>
+        </ul>
+        <h3>Timeline and Quants</h3>
+        <ul>
+          <li>Timeline and Quants share a collapsible panel below the simulation. Reopening it restores the selected tab, even when the world is hidden.</li>
+          <li>Live rankings replace the rule order explorer. They track kills, living and total descendants, and meals eaten from storage.</li>
+          <li>Select a Top or Bottom Oob for a one-sentence biography covering starting vitality and outcome, including who killed it and whether it ever took a turn.</li>
+        </ul>
+        <h3>Aggregates Over Time and the terminal</h3>
+        <ul>
+          <li>Aggregates Over Time tracks returning survivors across simulations and batches. Switch between the Top 12 and Top 120 distributions, then choose Analyze in terminal to summarize the displayed data. Leaderboard updates keep the inspector open.</li>
+          <li>The <a href="#terminal">Oob terminal</a> posts filterable stories about completed worlds, batches and survivor trends. Use <code>/rules</code> to compare reliance on one rule with balanced use and explore how adjacent rules might work together.</li>
+          <li>Run <code>/insights</code> to compare the Top 12 with other ranked survivors and review up to 100 recent worlds. Use <code>/insights batch</code> to focus on the latest batch.</li>
+          <li>Explore the <a href="stats.html">stats data model</a> for definitions and formulas or the <a href="performance.html">performance explorer</a> for benchmark results.</li>
+        </ul>
+      </section>
+    </main>
+
+    <dialog
+      class="panel inspector"
+      id="oob-inspector"
+      aria-labelledby="inspector-name"
+    >
+      <header class="inspector-header">
+        <div class="inspector-identity">
+          <span class="inspector-face" id="inspector-face" aria-hidden="true"></span>
+          <div>
+            <p class="eyebrow" id="inspector-soul">Oob</p>
+            <h2 id="inspector-name">Inspector</h2>
+          </div>
+        </div>
+        <button
+          class="icon-button"
+          id="close-inspector" autofocus
+          type="button"
+          aria-label="Close oob details"
+        >
+          ×
+        </button>
+      </header>
+
+      <p id="inspector-lineage"></p>
+      <section id="life-story" hidden>
+        <h3 class="eyebrow">Life story</h3>
+        <p></p>
+      </section>
+      <div id="inspector-stats">
+        <dl class="oob-stats">
+          <div>
+            <dt>Vitality</dt>
+            <dd id="inspector-health">0/1000</dd>
+          </div>
+          <div>
+            <dt>Starting vitality</dt>
+            <dd id="inspector-starting-vitality">—</dd>
+          </div>
+          <div>
+            <dt>Rule depth</dt>
+            <dd id="inspector-rule-depth">—</dd>
+          </div>
+          <div>
+            <dt>Hunger Point</dt>
+            <dd id="inspector-hunger-point">—</dd>
+          </div>
+          <div>
+            <dt>Offspring cost</dt>
+            <dd id="inspector-offspring-cost">—</dd>
+          </div>
+          <div>
+            <dt>Offspring created</dt>
+            <dd id="inspector-offspring-count">0</dd>
+          </div>
+          <div>
+            <dt>Oobs killed</dt>
+            <dd id="inspector-kills">0</dd>
+          </div>
+          <div>
+            <dt>Attack</dt>
+            <dd id="inspector-attack">0</dd>
+          </div>
+          <div>
+            <dt>Defense</dt>
+            <dd id="inspector-defense">0</dd>
+          </div>
+          <div>
+            <dt>Movement</dt>
+            <dd id="inspector-movement">0 px</dd>
+          </div>
+          <div>
+            <dt>Perception</dt>
+            <dd id="inspector-perception">0 · 0 px</dd>
+          </div>
+          <div>
+            <dt>Stored food</dt>
+            <dd id="inspector-food">0/5</dd>
+          </div>
+          <div>
+            <dt>Age</dt>
+            <dd id="inspector-age">0 cycles</dd>
+          </div>
+          <div>
+            <dt>Body mass</dt>
+            <dd id="inspector-mass">0</dd>
+          </div>
+          <div>
+            <dt>Lifetime distance</dt>
+            <dd id="inspector-lifetime-distance">0 px</dd>
+          </div>
+          <div class="oob-stats__wide">
+            <dt>Body color</dt>
+            <dd class="color-value">
+              <i id="inspector-color-swatch" aria-hidden="true"></i>
+              <span id="inspector-color">—</span>
+            </dd>
+          </div>
+          <div class="oob-stats__wide">
+            <dt>Rule order key</dt>
+            <dd id="inspector-order-key"></dd>
+          </div>
+          <div class="oob-stats__wide">
+            <dt>Last action</dt>
+            <dd id="inspector-action">None yet</dd>
+          </div>
+        </dl>
+        <h3 class="rule-heading">Rule uses</h3>
+        <ol class="rule-list" aria-label="Rule uses">
+          <li><button type="button" class="rule-trigger" data-rule-info="eat-fresh" aria-haspopup="dialog">Forage and Feed</button><b data-inspector-rule="eat-fresh">0</b></li>
+          <li><button type="button" class="rule-trigger" data-rule-info="eat-stored" aria-haspopup="dialog">Feed from Storage</button><b data-inspector-rule="eat-stored">0</b></li>
+          <li><button type="button" class="rule-trigger" data-rule-info="store-food" aria-haspopup="dialog">Forage and Storage</button><b data-inspector-rule="store-food">0</b></li>
+          <li><button type="button" class="rule-trigger" data-rule-info="fight" aria-haspopup="dialog">Fight</button><b data-inspector-rule="fight">0</b></li>
+          <li><button type="button" class="rule-trigger" data-rule-info="offspring" aria-haspopup="dialog">Create Offspring</button><b data-inspector-rule="offspring">0</b></li>
+          <li><button type="button" class="rule-trigger" data-rule-info="seek-food" aria-haspopup="dialog">Seek Food</button><b data-inspector-rule="seek-food">0</b></li>
+          <li><button type="button" class="rule-trigger" data-rule-info="approach-oob" aria-haspopup="dialog">Seek Oob</button><b data-inspector-rule="approach-oob">0</b></li>
+          <li><button type="button" class="rule-trigger" data-rule-info="explore" aria-haspopup="dialog">Explore</button><b data-inspector-rule="explore">0</b></li>
+        </ol>
+      </div>
+    </dialog>
+
+    <dialog id="rule-info" aria-labelledby="rule-info-title">
+      <header>
+        <h2 id="rule-info-title"></h2>
+        <form method="dialog"><button class="button" autofocus>Close</button></form>
+      </header>
+      <p id="rule-info-position"></p>
+      <h3>When it applies</h3>
+      <p id="rule-info-condition"></p>
+      <h3>What happens</h3>
+      <p id="rule-info-effect"></p>
+    </dialog>
+
+    <footer class="site-footer">
+      <p>Object-Oriented Beings · A dependency-free browser experiment · <a href="../attempt3/">Previous attempt (Attempt 3)</a> · <a href="../index.html">Next attempt (Attempt 5)</a> · <a href="performance.html">Performance explorer</a></p>
+    </footer>
+  </body>
+</html>

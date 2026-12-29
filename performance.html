@@ -1,0 +1,474 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Performance explorer · Oobs</title>
+<link rel="icon" href="assets/oob-mark.svg">
+<style>
+:root{color-scheme:light;--ink:#212725;--muted:#59645f;--line:#cdd3c9;--paper:#f5f6f0;--dark:#202e29;--lime:#d4f78c;--accent:#486751}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main,nav{max-width:1160px;margin:auto;padding-inline:clamp(16px,4vw,54px)}
+header{background:var(--dark);color:white}
+nav{display:flex;justify-content:space-between;align-items:center;padding-block:15px}
+.brand{display:flex;gap:10px;align-items:center;font-weight:750;letter-spacing:.02em}
+.brand img{width:32px;height:32px}
+a{color:inherit;text-underline-offset:3px}
+nav a{font-size:.88rem;color:var(--lime)}
+h1,h2,h3,p{margin:0}
+h1{font-size:clamp(2.4rem,6vw,4.5rem);letter-spacing:-.065em;line-height:1.02;margin:.28em 0}
+h2{font-size:clamp(1.5rem,3vw,2.15rem);letter-spacing:-.045em}
+h3{font-size:1.06rem}
+.intro{padding-block:34px 26px}
+.eyebrow,th,caption{font:650 .76rem/1.5 ui-monospace,monospace;letter-spacing:.05em}
+.eyebrow{text-transform:uppercase;color:var(--accent)}
+.muted,small{color:var(--muted)}
+.hero{background:var(--dark);color:#fff;border-radius:16px;padding:clamp(18px,3vw,34px);display:grid;grid-template-columns:1fr 1.2fr;gap:28px;align-items:center}
+.hero strong{display:block;font-size:clamp(3.6rem,7vw,6rem);color:var(--lime);line-height:1;letter-spacing:-.065em}
+.hero small{color:#d4e0d6}
+.hero h2{line-height:1.14;margin-bottom:8px}
+.hero p{color:#dee6de}
+.insights{display:grid;grid-template-columns:1fr 1fr;gap:22px;margin:20px 0 32px}
+.insights article{border-top:2px solid #728877;padding-top:10px}
+.insights p{font-size:.94rem;color:var(--muted);margin-top:3px}
+.explorer{padding:clamp(15px,3vw,30px);border:1px solid var(--line);background:#fff;border-radius:14px}
+.controls{display:flex;flex-wrap:wrap;gap:12px 24px;padding:16px 0;border-bottom:1px solid var(--line)}
+fieldset{border:0;margin:0;padding:0;min-width:0}
+legend,label{font-size:.82rem;font-weight:650;margin-bottom:5px}
+label{display:grid;gap:5px;margin:0}
+.modes{display:flex;gap:3px}
+.modes button,select{color:var(--ink);font:inherit;font-size:.9rem;border:1px solid var(--line);border-radius:6px;background:#fff;padding:7px 10px}
+.modes button{cursor:pointer}
+.modes button[aria-pressed=true]{background:var(--dark);color:white}
+.chart{margin:20px 0}
+.barrow{display:grid;grid-template-columns:minmax(140px,1fr) 2fr minmax(65px,auto);gap:12px;align-items:center;margin:11px 0;font-size:.88rem}
+.track{background:#eef1e9;border-radius:3px}
+.bar{display:block;height:15px;background:#79977c;border-radius:3px}
+.best{background:#47674e}
+.number,td{font-variant-numeric:tabular-nums}
+.number{text-align:right}
+.scroll{overflow:auto}
+table{border-collapse:collapse;width:100%;font-size:.85rem;text-align:left}
+td,th{padding:9px 7px;border-bottom:1px solid var(--line);white-space:nowrap}
+th{color:var(--muted);background:#f3f5ee}
+caption{text-align:left;margin-bottom:8px}
+details{margin:16px 0 0}
+summary{cursor:pointer;font-weight:650}
+details p{margin:8px 0}
+.note{font-size:.87rem;color:var(--muted)}
+footer{margin:26px 0 36px;font-size:.88rem}
+footer a{display:inline-block;margin-right:12px}
+button:focus-visible,select:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid #8652a5;outline-offset:2px}
+@media(max-width:620px){
+.hero,.insights{grid-template-columns:1fr;gap:14px}
+.barrow{grid-template-columns:1fr auto;gap:3px 10px}
+.track{grid-row:auto;grid-column:1/-1;order:3}
+.hero strong{font-size:3.8rem}
+.controls{gap:12px}
+.intro{padding-block:24px 18px}
+}
+
+</style>
+</head><body>
+<header><nav aria-label="Project"><span class="brand"><img src="assets/oob-mark.svg" alt="">Oobs</span><a href="index.html">Open simulation ↗</a></nav></header>
+<main>
+<div class="intro"><p class="eyebrow">Benchmark report · December 24, 2026 · Attempt 5</p><h1>Performance explorer</h1><p class="muted">Batch turnaround, engine timings and population growth across Oobs attempts.</p></div>
+<section class="explorer" id="worker-scaling">
+<p class="eyebrow">Attempt 5 · Worker scaling</p>
+<h2>Where to run the next world</h2>
+<p>Keep the main thread free. On this 12-CPU machine, try six workers for large independent worlds and eight for smaller ones. In the 1,200-founder test, foreground assistance doubled the typical high-end timer gap from 16.9 to 35.3 ms without saving time. Keep four Sequence streams by default to preserve seed histories. With ten streams and ten runs, no stream reaches a second generation.</p>
+<p class="note">Three trials per configuration on a 12-logical-CPU Mac with playback idle. P95 measures gaps between 16 ms browser timer callbacks. Lower is better. Savings compare each median with four workers.</p>
+<details open><summary>120 founders · 32 independent worlds</summary><div class="scroll"><table><thead><tr><th>Workers</th><th>Median</th><th>Time saved</th><th>P95 gap</th><th>Worst gap</th><th>Long tasks</th></tr></thead><tbody>
+<tr><td>4</td><td>3,625 ms</td><td>—</td><td>16.9 ms</td><td>19.4 ms</td><td>0</td></tr>
+<tr><td>4 + main</td><td>2,877 ms</td><td>20.6%</td><td>20.1 ms</td><td>26.9 ms</td><td>0</td></tr>
+<tr><td>5</td><td>2,827 ms</td><td>22.0%</td><td>16.9 ms</td><td>17.7 ms</td><td>0</td></tr>
+<tr><td>6</td><td>2,566 ms</td><td>29.2%</td><td>16.8 ms</td><td>18.1 ms</td><td>0</td></tr>
+<tr><td>8</td><td>2,077 ms</td><td>42.7%</td><td>17 ms</td><td>17.8 ms</td><td>0</td></tr>
+<tr><td><strong>11</strong></td><td>2,033 ms</td><td>43.9%</td><td>17 ms</td><td>18 ms</td><td>0</td></tr>
+</tbody></table></div></details>
+<details><summary>1,200 founders · 12 worlds, 100 cycles each</summary><div class="scroll"><table><thead><tr><th>Workers</th><th>Median</th><th>Time saved</th><th>P95 gap</th><th>Worst gap</th><th>Long tasks</th></tr></thead><tbody>
+<tr><td>4</td><td>2,695 ms</td><td>—</td><td>16.9 ms</td><td>23 ms</td><td>0</td></tr>
+<tr><td>4 + main</td><td>2,713 ms</td><td>-0.7%</td><td>35.3 ms</td><td>57.4 ms</td><td>0</td></tr>
+<tr><td>5</td><td>2,654 ms</td><td>1.5%</td><td>17 ms</td><td>26.4 ms</td><td>0</td></tr>
+<tr><td><strong>6</strong></td><td>1,899 ms</td><td>29.5%</td><td>16.9 ms</td><td>29.8 ms</td><td>0</td></tr>
+<tr><td>8</td><td>1,980 ms</td><td>26.5%</td><td>16.9 ms</td><td>36.7 ms</td><td>0</td></tr>
+<tr><td>11</td><td>2,297 ms</td><td>14.8%</td><td>16.9 ms</td><td>46.2 ms</td><td>0</td></tr>
+</tbody></table></div></details>
+<details><summary>120 founders · Run 10 with Sequence</summary><div class="scroll"><table><thead><tr><th>Workers</th><th>Median</th><th>Time saved</th><th>P95 gap</th><th>Worst gap</th><th>Long tasks</th></tr></thead><tbody>
+<tr><td>4</td><td>1,242 ms</td><td>—</td><td>17 ms</td><td>17.8 ms</td><td>0</td></tr>
+<tr><td>5</td><td>985 ms</td><td>20.7%</td><td>17.2 ms</td><td>17.7 ms</td><td>0</td></tr>
+<tr><td>6</td><td>893 ms</td><td>28.1%</td><td>17 ms</td><td>18 ms</td><td>0</td></tr>
+<tr><td>8</td><td>976 ms</td><td>21.4%</td><td>16.8 ms</td><td>17.1 ms</td><td>0</td></tr>
+<tr><td><strong>10</strong></td><td>647 ms</td><td>47.9%</td><td>17 ms</td><td>17.4 ms</td><td>0</td></tr>
+</tbody></table></div></details>
+<p class="note">4 + main uses four workers and a cooperative foreground task. Independent jobs replay the same work at every worker count. Changing Sequence streams changes seed histories. <a href="PERFORMANCE.md">Method and trial times</a> · <a href="benchmarks/workers.jsonl">Raw data</a></p></section>
+<h2 style="margin-block:1em .5em">Attempt 4 baseline</h2>
+<section class="hero" aria-label="Executive summary"><div><strong id="speedup"></strong><small>observed batch throughput with Sequence on</small></div><div><h2>Four streams versus one serial stream.</h2><p id="headline"></p></div></section>
+<div class="insights"><article><h3>Large worlds finished sooner</h3><p>At 1,200 founders the median fell 27% to 4.41 s. Worlds also ran for fewer cycles. The fixed 100-cycle engine check improved 3.6%.</p></article><article><h3>Watch the smallest workload</h3><p>The 12-founder engine median rose from 51 to 75 ms. Browser batches moved just 2 ms, from 138 to 140 ms. Test more seeds before optimizing.</p></article></div>
+<section class="explorer" aria-labelledby="explore"><h2 id="explore">Explore measurements</h2>
+<div class="controls"><fieldset><legend>Workload</legend><div class="modes"><button type="button" data-mode="browser" aria-pressed="true">Browser batch</button><button type="button" data-mode="engine" aria-pressed="false">Engine</button></div></fieldset>
+<label>Founders<select id="size"><option>12</option><option selected>120</option><option value="1200">1,200</option></select></label><label>Chart metric<select id="metric"><option value="time">Elapsed time (ms)</option><option value="score">Speed score (0–100)</option></select></label></div>
+<div aria-live="polite"><div class="chart" id="chart"></div><p class="note" id="context"></p></div>
+<details open><summary>Measurement details</summary><div class="scroll"><table><thead><tr><th>Series</th><th>Runs / trial</th><th>Workers</th><th>Elapsed (ms)</th><th>Score / 100</th><th>Trial times (ms)</th><th>Cycles by trial</th></tr></thead><tbody id="rows"></tbody></table></div></details>
+<details><summary>Score and test method</summary><p>Speed score = 100 × fastest elapsed time in the selected workload and founder size ÷ this row’s elapsed time. A score of 50 means twice the elapsed time of the fastest row. A single observation group has no comparative score.</p><p>Elapsed time is the median of the recorded trials, or the recorded time where only one measurement exists. Browser batches include worker startup and results processing in headless Chrome 159 on a 12-logical-CPU arm64 Mac. Each trial used fresh random worlds. Sequence streams can follow different seed histories.</p><p>The Node 24.13.1 engine check includes setup, cycles, summary and checksum. Seed 123456789 is fixed. The 1,200-founder test stops at 100 cycles. Smaller worlds run to completion, and rule changes affect their lifetimes. Scores describe observed wall time for these settings.</p></details></section>
+<details><summary>Attempt 4 growth stress check · December 13</summary><p>With 120 founders and the historical full-heal combat rule, two seeds reached cycle 175 with 282 and 218 living Oobs. Seed 20261213 reached 3,197 at cycle 166 and triggered the population guard. Its slowest cycle was about 94 ms. Replaying the same seed with kill healing suppressed left 82 alive at cycle 166. With the current 400-vitality reward, the December 24 replay of seed 20261213 had 111 living at cycle 166 and 114 at cycle 175. Peak population was 176. These were isolated engine diagnostics with different stopping conditions from the batch benchmarks.</p></details>
+<footer><strong>Source records</strong><br><a href="attempt0/PERFORMANCE.md">Attempt 0</a><a href="attempt1/PERFORMANCE.md">Attempt 1</a><a href="attempt2/PERFORMANCE.md">Attempt 2</a><a href="attempt3/PERFORMANCE.md">Attempt 3</a><a href="attempt4/PERFORMANCE.md">Attempt 4</a><a href="PERFORMANCE.md">Attempt 5</a></footer>
+</main><script>
+const measurements = [
+  {"mode": "browser", "size": 12, "runs": 10, "workers": 4, "label": "A4 · Sequence on", "times": [163, 113, 140], "cycles": [70008, 32030, 45956]},
+  {"mode": "browser", "size": 120, "runs": 10, "workers": 4, "label": "A4 · Sequence on", "times": [1247, 1903, 1448], "cycles": [10151, 9413, 8396]},
+  {"mode": "browser", "size": 120, "runs": 10, "workers": 1, "label": "A4 · Sequence off", "times": [3703, 3904, 3669], "cycles": [9156, 11542, 9075]},
+  {"mode": "browser", "size": 1200, "runs": 1, "workers": 1, "label": "A4 · Sequence on", "times": [4407, 3783, 4466], "cycles": [478, 489, 525]},
+  {"mode": "engine", "size": 12, "runs": 1, "workers": null, "label": "A4 · Dec 24", "times": [79, 75, 75], "cycles": [1363, 1363, 1363]},
+  {"mode": "engine", "size": 120, "runs": 1, "workers": null, "label": "A4 · Dec 24", "times": [493, 481, 481], "cycles": [1122, 1122, 1122]},
+  {"mode": "engine", "size": 1200, "runs": 1, "workers": null, "label": "A4 · Dec 24", "times": [894, 869, 888], "cycles": [100, 100, 100]},
+  {
+    "mode": "browser",
+    "size": 12,
+    "runs": 10,
+    "workers": 4,
+    "label": "Attempt 0",
+    "times": [
+      238,
+      326,
+      309
+    ],
+    "cycles": null
+  },
+  {
+    "mode": "browser",
+    "size": 12,
+    "runs": 10,
+    "workers": 4,
+    "label": "Attempt 1",
+    "times": [
+      280,
+      328,
+      272
+    ],
+    "cycles": null
+  },
+  {
+    "mode": "browser",
+    "size": 12,
+    "runs": 10,
+    "workers": 4,
+    "label": "Attempt 2",
+    "times": [
+      292,
+      357,
+      259
+    ],
+    "cycles": null
+  },
+  {
+    "mode": "browser",
+    "size": 12,
+    "runs": 10,
+    "workers": 4,
+    "label": "A3 updated \u00b7 Sequence on",
+    "times": [
+      117,
+      138,
+      142
+    ],
+    "cycles": [
+      21288,
+      28416,
+      37660
+    ]
+  },
+  {
+    "mode": "browser",
+    "size": 120,
+    "runs": 10,
+    "workers": 4,
+    "label": "A3 updated \u00b7 Sequence on",
+    "times": [
+      1429,
+      1775,
+      1599
+    ],
+    "cycles": [
+      9672,
+      9300,
+      8629
+    ]
+  },
+  {
+    "mode": "browser",
+    "size": 120,
+    "runs": 10,
+    "workers": 1,
+    "label": "A3 updated \u00b7 Sequence off",
+    "times": [
+      4405,
+      4510,
+      4488
+    ],
+    "cycles": [
+      9261,
+      9044,
+      10110
+    ]
+  },
+  {
+    "mode": "browser",
+    "size": 1200,
+    "runs": 1,
+    "workers": 1,
+    "label": "A3 updated \u00b7 Sequence on",
+    "times": [
+      6039,
+      5938,
+      7253
+    ],
+    "cycles": [
+      650,
+      632,
+      600
+    ]
+  },
+  {
+    "mode": "browser",
+    "size": 12,
+    "runs": 10,
+    "workers": 4,
+    "label": "A3 baseline \u00b7 Sequence on",
+    "times": [
+      191,
+      140,
+      147
+    ],
+    "cycles": [
+      108560,
+      91398,
+      67437
+    ]
+  },
+  {
+    "mode": "browser",
+    "size": 120,
+    "runs": 10,
+    "workers": 4,
+    "label": "A3 baseline \u00b7 Sequence on",
+    "times": [
+      1485,
+      1580,
+      1876
+    ],
+    "cycles": [
+      8277,
+      10378,
+      10121
+    ]
+  },
+  {
+    "mode": "browser",
+    "size": 120,
+    "runs": 10,
+    "workers": 1,
+    "label": "A3 baseline \u00b7 Sequence off",
+    "times": [
+      3882,
+      6138,
+      4200
+    ],
+    "cycles": [
+      9841,
+      9134,
+      10154
+    ]
+  },
+  {
+    "mode": "engine",
+    "size": 12,
+    "label": "Dec 10 \u00b7 optimized",
+    "runs": 1,
+    "times": [
+      63
+    ],
+    "cycles": null
+  },
+  {
+    "mode": "engine",
+    "size": 12,
+    "label": "Dec 11 \u00b7 before rule changes",
+    "runs": 1,
+    "times": [
+      55
+    ],
+    "cycles": null
+  },
+  {
+    "mode": "engine",
+    "size": 12,
+    "label": "Dec 11 \u00b7 updated",
+    "runs": 1,
+    "times": [
+      53,
+      50,
+      51
+    ],
+    "cycles": [
+      23800,
+      23800,
+      23800
+    ]
+  },
+  {
+    "mode": "engine",
+    "size": 120,
+    "label": "Dec 10 \u00b7 before optimization",
+    "runs": 1,
+    "times": [
+      3782
+    ],
+    "cycles": null
+  },
+  {
+    "mode": "engine",
+    "size": 120,
+    "label": "Dec 10 \u00b7 optimized",
+    "runs": 1,
+    "times": [
+      1169
+    ],
+    "cycles": [
+      1000
+    ]
+  },
+  {
+    "mode": "engine",
+    "size": 120,
+    "label": "Dec 11 \u00b7 before rule changes",
+    "runs": 1,
+    "times": [
+      572
+    ],
+    "cycles": null
+  },
+  {
+    "mode": "engine",
+    "size": 120,
+    "label": "Dec 11 \u00b7 updated",
+    "runs": 1,
+    "times": [
+      515,
+      522,
+      514
+    ],
+    "cycles": [
+      900,
+      900,
+      900
+    ]
+  },
+  {
+    "mode": "engine",
+    "size": 1200,
+    "label": "Dec 10 \u00b7 before optimization",
+    "runs": 1,
+    "times": [
+      6706
+    ],
+    "cycles": [
+      100
+    ]
+  },
+  {
+    "mode": "engine",
+    "size": 1200,
+    "label": "Dec 10 \u00b7 optimized",
+    "runs": 1,
+    "times": [
+      3339
+    ],
+    "cycles": [
+      100
+    ]
+  },
+  {
+    "mode": "engine",
+    "size": 1200,
+    "label": "Dec 11 \u00b7 before rule changes",
+    "runs": 1,
+    "times": [
+      1037
+    ],
+    "cycles": [
+      100
+    ]
+  },
+  {
+    "mode": "engine",
+    "size": 1200,
+    "label": "Dec 11 \u00b7 updated",
+    "runs": 1,
+    "times": [
+      921,
+      922,
+      920
+    ],
+    "cycles": [
+      100,
+      100,
+      100
+    ]
+  }
+];
+const byId = id => document.getElementById(id);
+const format = n => n.toLocaleString('en-US');
+function median(values) {
+  const sorted = [...values].sort((a,b) => a-b);
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+}
+const batches = measurements.filter(r => r.mode === 'browser' && r.size === 120 && r.label.startsWith('A4 '));
+const parallel = median(batches.find(r => r.workers === 4).times);
+const serial = median(batches.find(r => r.workers === 1).times);
+byId('speedup').textContent = (serial/parallel).toFixed(2)+'×';
+byId('headline').textContent = 'At 120 founders, ten runs finished in '+(parallel/1000).toFixed(2)+' s with Sequence on and '+(serial/1000).toFixed(2)+' s in one serial seed stream. That saved '+((serial-parallel)/1000).toFixed(2)+' s per measured batch. Use serial mode for one continuous seed history.';
+let mode = 'browser';
+function element(tag, value, className) {
+  const node = document.createElement(tag);
+  if (value !== undefined) node.textContent = value;
+  if (className) node.className = className;
+  return node;
+}
+function render() {
+  const size = Number(byId('size').value);
+  const rows = measurements.filter(r => r.mode === mode && r.size === size);
+  const times = rows.map(r => median(r.times));
+  const best = Math.min(...times), longest = Math.max(...times);
+  const scored = rows.length > 1, showScore = byId('metric').value === 'score';
+  const chart = byId('chart'), body = byId('rows');
+  chart.replaceChildren(); body.replaceChildren();
+  chart.append(element('h3',showScore ? 'Speed score · higher is faster' : 'Elapsed time · shorter is faster'));
+  for (const [i,r] of rows.entries()) {
+    const time = times[i], score = 100*best/time;
+    if (!showScore || scored) {
+      const row = element('div',undefined,'barrow');
+      const track = element('div',undefined,'track'), bar = element('i',undefined,time === best ? 'bar best' : 'bar');
+      bar.style.width = (showScore ? score : time/longest*100)+'%';
+      track.append(bar);
+      row.append(element('span',r.label), track, element('b',showScore ? score.toFixed(1) : format(time)+' ms','number'));
+      chart.append(row);
+    }
+    const tr = element('tr');
+    for (const v of [r.label,r.runs,r.workers ?? '—',format(time),scored ? score.toFixed(1) : '—',r.times.map(format).join(' / '),r.cycles?.map(format).join(' / ') || 'Unreported']) tr.append(element('td',v));
+    body.append(tr);
+  }
+  byId('context').textContent = !scored ? 'One measured configuration at this size. A comparison is needed to assign a speed score.' :
+    mode === 'engine' ? 'Engine only · '+(size === 1200 ? '100 cycles per trial.' : 'Runs to completion. Cycle counts can differ between versions.') :
+    size === 1200 ? 'One run per trial, three trials per attempt. Compare cycle counts alongside elapsed time.' :
+    (size === 12 ? 'Ten runs per trial. Archived attempts have different rules and stopping conditions.' : 'Ten runs per trial. Each row summarizes three fresh random batches.');
+}
+document.querySelectorAll('[data-mode]').forEach(button => button.onclick = () => {
+  mode = button.dataset.mode;
+  document.querySelectorAll('[data-mode]').forEach(b => b.setAttribute('aria-pressed',String(b===button)));
+  render();
+});
+byId('metric').onchange = byId('size').onchange = render;
+render();
+</script></body></html>

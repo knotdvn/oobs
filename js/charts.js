@@ -1,6 +1,4 @@
-import { renderRulePrefix } from "./order-explorer.js";
-import { orderCounts } from "./session-stats.js";
-
+import { efficiencyMetrics, formatPercent, rateKeys } from "./efficiency.js";
 const populationColor = "#244ba2";
 const storageColor = "#785212";
 
@@ -8,6 +6,9 @@ const metrics = {
   health: ["Vitality", o => o.health],
   storedFood: ["Food storage", o => o.storedFood],
   hungerPoint: ["Hunger Point (%)", o => o.hungerPoint],
+  settlementDistance: ["Settlement distance (px)", o => o.settlementDistance],
+  returnLoad: ["Return load", o => o.returnLoad],
+  travelReserve: ["Travel reserve", o => o.travelReserve],
   ruleDepth: ["Rule depth", o => o.ruleDepth],
   offspringCost: ["Offspring cost (%)", o => o.offspringCost],
   kills: ["Oobs killed", o => o.kills],
@@ -35,7 +36,7 @@ function addPoint(points, cycle, value) {
 }
 
 function newSeries(oob) {
-  return { oob, health: [], storedFood: [], foodChanges: [], lastFood: 0 };
+  return { oob, health: [], storedFood: [], lastFood: 0 };
 }
 
 export class OobCharts {
@@ -64,7 +65,13 @@ export class OobCharts {
     this.legend = document.querySelector("#chart-legend");
     this.detail = document.querySelector("#death-detail");
     this.selectedStats = { timeline: "health", bars: "health" };
-    this.facets = document.querySelector("#timeline-order-panel");
+    this.liveLists = document.querySelectorAll("[data-live-rank]");
+    for (const list of this.liveLists) {
+      list.addEventListener("click", event => {
+        const button = event.target.closest("button[data-soul]");
+        if (button) this.selectOob(this.world.oobs[Number(button.dataset.soul) - 1]);
+      });
+    }
     this.summary = document.querySelector("#timeline-summary");
     this.timeline = document.querySelector("#timeline-content");
     const tabs = [...document.querySelectorAll(".timeline-tabs [role=tab]")];
@@ -121,46 +128,86 @@ export class OobCharts {
     return this.world.oobs.length > 12;
   }
 
-  renderFacets() {
-    if (this.facets.hidden || !this.livingCounts || !this.facetsDirty) return;
-    this.facetsDirty = false;
-    renderRulePrefix(this.livingCounts, this.prefix, words => this.filter(words),
-      document.querySelector("#timeline-prefix"), document.querySelector("#timeline-branches"),
-      document.querySelector("#timeline-matches"), true);
-  }
-
   reset() {
     this.series = this.world.oobs.map(newSeries);
-    this.livingCounts = orderCounts(this.world.oobs);
     this.recording = new Set(this.series);
-    this.filter([]);
+    this.populationLine = [[0, this.world.livingOobs.length]];
+    this.lastHomeFood = 0;
+    this.foodLine = [[0, 0]];
+    this.lastRankCycle = -1;
+    this.setOptions();
+    this.showGroup();
     this.record();
   }
 
-  filter(words) {
-    this.prefix = words;
-    this.facetsDirty = true;
-    const key = words.join(" > ");
-    this.filtered = this.series.filter(({oob}) => !key || oob.ruleOrderKey === key || oob.ruleOrderKey.startsWith(key + " > "));
-    this.included = new Set(this.filtered);
-    this.populationLine = [[0, this.filtered.filter(({oob}) => !oob.birthCycle).length]];
-    this.foodLine = [[0, 0]];
-    {
-      const population = new Map(), food = new Map();
-      for (const {oob, foodChanges} of this.filtered) {
-        if (oob.birthCycle) population.set(oob.birthCycle, (population.get(oob.birthCycle) ?? 0) + 1);
-        if (oob.death) population.set(oob.death.cycle, (population.get(oob.death.cycle) ?? 0) - 1);
-        for (const [cycle, delta] of foodChanges) food.set(cycle, (food.get(cycle) ?? 0) + delta);
+  drawLiveRankings() {
+    if (!this.panel.open || !this.timeline.hidden || this.lastRankCycle === this.world.cycle) return;
+    this.lastRankCycle = this.world.cycle;
+    const ranks = Object.fromEntries([...this.liveLists].map(list => [list.dataset.liveRank, []]));
+    const families = new Map();
+    const homeCounts = new Map();
+    for (const {founderSoul} of this.world.homes) {
+      homeCounts.set(founderSoul, (homeCounts.get(founderSoul) ?? 0) + 1);
+    }
+    // Equal rates favor more measured vitality, then the lower soul number.
+    function rank(board, oob, value, exposure = 0) {
+      if (value === null || (!value && !exposure)) return;
+      const index = board.findIndex(entry => value > entry.value ||
+        (value === entry.value && (exposure > entry.exposure ||
+          (exposure === entry.exposure && oob.soul < entry.oob.soul))));
+      if (index < 0 && board.length === 3) return;
+      board.splice(index < 0 ? board.length : index, 0, { oob, value, exposure });
+      if (board.length > 3) board.pop();
+    }
+    for (const oob of this.world.oobs) {
+      rank(ranks.kills, oob, oob.kills);
+      rank(ranks.homeDeposits, oob, oob.homeDeposits);
+      rank(ranks.homeMeals, oob, oob.homeMeals);
+      rank(ranks.storedMeals, oob, oob.ruleCounts["eat-stored"] ?? 0);
+      if (oob.mealValue) {
+        rank(ranks.nutrition, oob, efficiencyMetrics.nutrition[1](oob), oob.mealValue);
+        rank(ranks.foodWaste, oob, efficiencyMetrics.foodWaste[1](oob));
       }
-      for (const [changes, line] of [[population, this.populationLine], [food, this.foodLine]]) {
-        for (const [cycle, delta] of [...changes].sort(([a], [b]) => a - b)) {
-          if (delta) line.push([cycle, line.at(-1)[1] + delta]);
-        }
+      if (oob.storageInput) {
+        rank(ranks.retention, oob, efficiencyMetrics.retention[1](oob), oob.storageInput);
+        rank(ranks.storageLoss, oob, oob.storageLoss);
+      }
+      if (oob.kills) rank(ranks.combatEfficiency, oob, efficiencyMetrics.combatEfficiency[1](oob), oob.kills);
+      if (oob.parentSoul === null) continue;
+      let family = families.get(oob.founderSoul);
+      if (!family) families.set(oob.founderSoul, family = { living: 0, total: 0 });
+      family.total++;
+      if (oob.isAlive) family.living++;
+    }
+    for (const founder of this.world.oobs.slice(0, this.world.startingPopulation)) {
+      rank(ranks.familyHomes, founder, homeCounts.get(founder.soul) ?? 0);
+      const family = families.get(founder.soul);
+      if (!family) continue;
+      rank(ranks.living, founder, family.living);
+      rank(ranks.total, founder, family.total);
+    }
+    for (const list of this.liveLists) {
+      const entries = ranks[list.dataset.liveRank];
+      const signature = entries.map(({oob, value}) => oob.soul + "/" + value + "/" + oob.name).join("|");
+      if (list.dataset.signature === signature) continue;
+      list.dataset.signature = signature;
+      list.replaceChildren(...entries.map(({oob, value}) => {
+        const row = document.createElement("li");
+        const button = document.createElement("button");
+        button.type = "button";
+        button.dataset.soul = oob.soul;
+        button.textContent = oob.name + " #" + oob.soul;
+        const count = document.createElement("b");
+        count.textContent = rateKeys.has(list.dataset.liveRank) ? formatPercent(value) : value.toLocaleString();
+        row.append(button, count);
+        return row;
+      }));
+      if (!entries.length) {
+        const empty = document.createElement("li");
+        empty.textContent = "None yet";
+        list.append(empty);
       }
     }
-    this.renderFacets();
-    this.setOptions();
-    this.showGroup();
   }
 
   showGroup() {
@@ -171,7 +218,7 @@ export class OobCharts {
     this.detail.hidden = true;
     this.legend.replaceChildren();
     this.markers.replaceChildren();
-    this.visible = this.aggregate ? [] : this.filtered;
+    this.visible = this.aggregate ? [] : this.series.slice();
     if (this.aggregate) {
       for (const [label, color] of [["Living population", populationColor], ["Total stored food", storageColor]]) {
         const item = document.createElement("span");
@@ -183,8 +230,7 @@ export class OobCharts {
         this.legend.append(item);
       }
     }
-    const named = this.aggregate && this.filtered.length <= 12 ? this.filtered : this.visible;
-    for (const series of named) {
+    for (const series of this.visible) {
       const { oob } = series;
       const item = document.createElement("span");
       item.className = "legend-item";
@@ -205,30 +251,22 @@ export class OobCharts {
   }
 
   record() {
-    let foodDelta = 0, populationDelta = 0;
+    let foodDelta = this.world.homeFood - this.lastHomeFood, populationDelta = 0;
+    this.lastHomeFood = this.world.homeFood;
     for (let i = this.series.length; i < this.world.oobs.length; i++) {
       const oob = this.world.oobs[i];
       const series = newSeries(oob);
       this.series.push(series);
       this.recording.add(series);
-      this.livingCounts[oob.ruleOrderKey]++;
-      if (this.included.has(this.series[oob.parentSoul - 1])) {
-        this.filtered.push(series);
-        this.included.add(series);
-        populationDelta++;
-      }
-      this.facetsDirty = true;
-      this.groupDirty = true;
+      populationDelta++;
+      if (this.series.length <= 13) this.groupDirty = true;
     }
     for (const series of this.recording) {
       const { oob } = series;
       const delta = oob.storedFood - series.lastFood;
-      if (delta) series.foodChanges.push([this.world.cycle, delta]);
       series.lastFood = oob.storedFood;
-      if (this.included.has(series)) {
-        foodDelta += delta;
-        if (oob.death?.cycle === this.world.cycle) populationDelta--;
-      }
+      foodDelta += delta;
+      if (oob.death?.cycle === this.world.cycle) populationDelta--;
       if (!this.aggregate) {
         if (!oob.death || oob.death.cycle === this.world.cycle) {
           addPoint(series.health, this.world.cycle, oob.health);
@@ -237,8 +275,6 @@ export class OobCharts {
       }
       if (oob.death?.cycle === this.world.cycle) {
         series.foodAtCycleEnd = oob.storedFood;
-        this.livingCounts[oob.ruleOrderKey]--;
-        this.facetsDirty = true;
       }
       if (oob.death && !oob.storedFood) this.recording.delete(series);
     }
@@ -282,17 +318,14 @@ export class OobCharts {
       this.showGroup();
       return;
     }
-    this.renderFacets();
-    let living = 0, vitality = 0;
-    for (const {oob} of this.filtered) {
-      if (oob.isAlive) living++;
-      vitality += oob.health;
+    if (this.timeline.hidden) {
+      this.drawLiveRankings();
+      return;
     }
-    const matched = this.filtered.length;
-    const avg = matched ? (vitality / matched).toFixed(1) : "—";
-    this.summary.textContent = matched.toLocaleString() + " selected · " + living.toLocaleString() +
-      " living · Average vitality (all selected): " + avg;
-    if (this.timeline.hidden) return;
+    const living = this.world.livingOobs;
+    const vitality = living.reduce((sum, oob) => sum + oob.health, 0);
+    const averageVitality = this.series.length ? (vitality / this.series.length).toFixed(1) : "—";
+    this.summary.textContent = living.length.toLocaleString() + " living · Average vitality (all Oobs): " + averageVitality;
     const width = this.plot.clientWidth, height = this.plot.clientHeight;
     const ratio = Math.min(window.devicePixelRatio || 1, 2);
     const canvas = this.canvas;
@@ -316,7 +349,8 @@ export class OobCharts {
     let max = timeline ? (key === "health" ? this.world.oobs[0].maxHealth : this.world.oobs[0].storageCapacity)
       : Math.max(1, Math.ceil(Math.max(...values)));
     if (this.aggregate) {
-      max = Math.max(1, matched);
+      max = 1;
+      for (const [, population] of this.populationLine) max = Math.max(max, population);
       for (const [, food] of this.foodLine) max = Math.max(max, food);
     }
     const left = 57, right = width - 28, top = 32, bottom = height - (timeline ? 47 : 68);
@@ -406,7 +440,7 @@ export class OobCharts {
     ctx.fillText(timeline ? "Cycle" : "Oob number / death rank (same-cycle ties share a rank)", (left + right) / 2, height - 8);
     if (this.aggregate) {
       canvas.setAttribute("aria-label", "Cycle " + this.world.cycle + ", living population " +
-        living + ", total stored food " + this.foodLine.at(-1)[1] + ", average vitality " + avg);
+        living.length + ", total stored food " + this.foodLine.at(-1)[1] + ", average vitality " + averageVitality);
       return;
     }
     canvas.setAttribute("aria-label", timeline ? label + " through cycle " + this.world.cycle :

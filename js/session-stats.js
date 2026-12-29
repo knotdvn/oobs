@@ -1,5 +1,11 @@
+import { efficiencyMetrics } from "./efficiency.js";
+import { entrants } from "./chronicle.js";
+
 // Histogram values are categorical labels or the lower edge of a numeric bin.
 export const variables = {
+  settlementDistance: ["Settlement distance (px)", o => o.settlementDistance],
+  returnLoad: ["Return load", o => o.returnLoad],
+  travelReserve: ["Travel reserve", o => o.travelReserve],
   ruleDepth: ["Rule depth", o => o.ruleDepth],
   offspringCost: ["Offspring cost (%)", o => o.offspringCost],
   kills: ["Oobs killed", o => o.kills],
@@ -12,23 +18,15 @@ export const variables = {
   vitality: ["Starting vitality", o => o.startingVitality],
   food: ["Food at death or finish", o => o.death?.food ?? o.storedFood],
   storedMeals: ["Stored food eaten", o => o.ruleCounts["eat-stored"] ?? 0],
-  foragedMeals: ["Foraged food eaten", o => o.ruleCounts["eat-fresh"]],
+  foragedMeals: ["Foraged food eaten", o => o.foragedMeals],
   age: ["Lifespan (cycles)", o => Math.floor(o.age / 100) * 100, 100],
   mass: ["Body mass", o => o.body.mass.toFixed(4)],
   radius: ["Sensing radius (px)", o => o.perceptionRadius],
   lifetimeDistance: ["Lifetime distance (px)", o => Math.floor(o.lifetimeDistance / 100) * 100, 100],
   capacity: ["Storage capacity", o => o.storageCapacity],
   color: ["Body color", o => o.colorLabel],
+  ...efficiencyMetrics,
 };
-
-export function orderCounts(oobs) {
-  const counts = {};
-  for (const oob of oobs) {
-    const key = oob.ruleOrderKey;
-    counts[key] = (counts[key] ?? 0) + 1;
-  }
-  return counts;
-}
 
 const LIMIT = 12;
 
@@ -51,12 +49,12 @@ export function summarizeWorld(world, { includeInQuants = true } = {}) {
     for (const oob of world.oobs) {
       ruleCycles[oob.ruleOrderKey] = (ruleCycles[oob.ruleOrderKey] ?? 0) + oob.age;
       consider(top, oob, (a, b) => survivalRank(a, b, -1));
-      if (oob.death) consider(bottom, oob, (a, b) => survivalRank(a, b, 1));
+      if (oob.death && oob.startingVitality > 0) consider(bottom, oob, (a, b) => survivalRank(a, b, 1));
     }
   }
   const seeds = world.seedWinners ? structuredClone(world.seedWinners) : null;
   return {
-    ruleCycles, top: structuredClone(top), bottom: structuredClone(bottom), seeds,
+    entrants: entrants(world), ruleCycles, top: structuredClone(top), bottom: structuredClone(bottom), seeds,
   };
 }
 
@@ -76,7 +74,7 @@ function recordSeed(session, winner, run) {
     runs: (previous?.runs ?? 0) + 1,
     cycles: (previous?.cycles ?? 0) + winner.age,
   };
-  const seed = { ...winner, run, survivalRecord };
+  const seed = { ...winner, run, survivalRecord, dynasty: winner.dynasty ?? run + "/" + winner.founderSoul };
   updateSurvivorBoard(session.returningSurvivors, seed);
   return seed;
 }
@@ -113,4 +111,30 @@ export function rankRules(totals) {
     consider(bottom, entry, (a, b) => a[1] - b[1] || a[0].localeCompare(b[0]));
   }
   return { top, bottom };
+}
+
+// Use the same bins as the chart, including its adaptive numeric ranges.
+export function distributionInsight(label, counts) {
+  if (!counts.length) return "No ranked survivors yet. An Oob must qualify twice to enter this distribution.";
+  const total = counts.reduce((sum, [,n]) => sum + n, 0);
+  const peak = Math.max(...counts.map(([,n]) => n));
+  const modes = counts.filter(([,n]) => n === peak).map(([value]) => value);
+  const share = (100 * peak / total).toFixed(1) + "%";
+  if (total === 1) return "Only one survivor is ranked. Its " + label.toLowerCase() + " value is " + modes[0] + ".";
+  if (counts.length === 1) return "All " + total + " ranked survivors in this group share the same " + label.toLowerCase() + " category (" + modes[0] + ").";
+  if (modes.length === counts.length) return label + " is evenly distributed across " + counts.length + " categories, with " + peak + " in each.";
+  const top = modes.length === 1 ? modes[0] + " was most common" :
+    modes.slice(0,3).join(", ") + (modes.length > 3 ? " and " + (modes.length-3) + " others" : "") + " tied for first";
+  const lines = [top + " with " + peak + " of " + total + " survivors (" + share + (modes.length > 1 ? " each)." : ").")];
+  if (counts.length > 2 && counts.every(([value]) => /^\d+(?:\.\d+)?(?:–\d+)?$/.test(value))) {
+    let cumulative = 0;
+    const middle = [];
+    for (const [value,n] of counts) {
+      if (cumulative < Math.floor(total/2)+1 && cumulative+n >= Math.ceil(total/2)) middle.push(value);
+      cumulative += n;
+    }
+    lines.push(middle.length === 1 ? "The middle of the distribution falls at " + middle[0] + "." :
+      "The two middle observations fall at " + middle.join(" and ") + ".");
+  }
+  return lines.join(" ");
 }

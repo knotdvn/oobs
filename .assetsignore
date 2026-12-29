@@ -6,3 +6,6 @@
 **/node_modules/**
 **/.wrangler/**
 /wrangler.jsonc
+
+/node/
+/node/**

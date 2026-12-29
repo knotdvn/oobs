@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Oobs · Stats engine data model</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f3f0e8;color:#171713;font:1rem/1.5 system-ui,sans-serif}
+main{width:min(1150px,94%);margin:2rem auto 5rem}
+a{color:#2042bb;text-underline-offset:.18em}
+header,nav{display:flex;flex-wrap:wrap;justify-content:space-between;gap:1rem}
+header,small,code,.tag{font:600 .85rem/1.5 ui-monospace,monospace}
+h1{font-size:clamp(2rem,5vw,4rem);letter-spacing:-.055em;line-height:1.05;margin:1.8rem 0 .8rem}
+h2{letter-spacing:-.035em;margin:2rem 0 .7rem}
+p{margin:.4rem 0 .8rem;max-width:80ch}
+figure{margin:2rem 0;background:#101818;color:#fffdf6;border-radius:18px;padding:clamp(12px,3vw,32px)}
+figcaption{color:#94f2c1;margin-bottom:1rem;font-weight:700}
+.lanes{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.node{display:block;text-decoration:none;background:#1d2b2a;border:1px solid #65877c;color:inherit;border-radius:10px;padding:14px;overflow-wrap:anywhere}
+.node:hover,.node:focus-visible{border-color:#f5d849;background:#273937}
+.node strong,.node small{display:block}
+.node small{color:#94f2c1;margin-bottom:6px}
+.node strong{font-size:1.1rem}
+.node code{color:#c4cfca;font-weight:400}
+.arrow{display:block;text-align:center;font-size:.9rem;color:#f5d849;padding:9px 0}
+.hub{background:#f5d849;color:#171713;text-align:center}
+.hub code,.hub small{color:#33332a}
+section{scroll-margin-top:1rem;margin-top:12px;background:#fffdf6;border:1px solid #aba99f;padding:clamp(12px,2vw,24px);border-radius:12px}
+section:target{outline:3px solid #2d55ff}
+section h2{margin:0 0 .5rem}
+table{border-collapse:collapse;width:100%;font-size:.94rem}
+td,th{padding:10px 8px;vertical-align:top;border-top:1px solid #dad7cd;text-align:left;overflow-wrap:anywhere}
+th{width:24%}
+td:nth-child(2){width:25%;font-family:ui-monospace,monospace;font-size:.9em}
+.tag{color:#37574b}
+nav{justify-content:flex-start;margin-top:1rem}
+@media(max-width:680px){.lanes{grid-template-columns:1fr}tr{display:block;padding:.5rem 0;border-top:1px solid #dad7cd}td,th,td:nth-child(2){display:block;width:auto;border:none;padding:2px}td:nth-child(2){color:#37574b}}
+</style>
+</head>
+<body>
+<main>
+<header><a href="./#terminal">← Oob terminal</a><span>OOBS / ATTEMPT 4 / DATA MODEL</span></header>
+<h1>How Oobs become statistics</h1>
+<p>Each world starts with founders. Their actions change the world each cycle. At the finish, the engine keeps selected records for rankings, seeding and commentary. Reloading the page starts a new session.</p>
+<figure id="map">
+<figcaption>01 / Data flow · Select any block for definitions</figcaption>
+<div class="node hub"><strong>World → many Oobs → many decisions</strong><code>OobWorld · Oob[] · FoodParticle[] · RuleSystem</code></div>
+<div class="arrow">↓ Simulation and batch workers share the same engine</div>
+<div class="lanes">
+<a href="#model" class="node"><small>01A / State</small><strong>World and lineage</strong><code>cycle · soul · founderSoul · dynasty</code></a>
+<a href="#actions" class="node"><small>01B / Events</small><strong>Decisions and outcomes</strong><code>ruleCounts · recovery · kills · death</code></a>
+<a href="#live" class="node"><small>01C / Foreground only</small><strong>Live views and alerts</strong><code>timeline · rankings · milestones</code></a>
+</div>
+<div class="arrow">↓ At a finish, state and counters become a snapshot</div>
+<a href="#finish" class="node hub"><small>02 / summarizeWorld → addResult</small><strong>One session run number per completed world</strong><code>entrants · seeds · top · bottom · ruleCycles</code></a>
+<div class="arrow">↓ Three ways to read completed runs</div>
+<div class="lanes">
+<a href="#quants" class="node"><small>03A / Foreground</small><strong>Quants</strong><code>Top and Bottom Oobs · rules · life stories</code></a>
+<a href="#survivors" class="node"><small>03B / Session</small><strong>Returning survivors</strong><code>survivalRecord → board → distributions</code></a>
+<a href="#analysis" class="node"><small>03C / Recent history</small><strong>Terminal analysis</strong><code>first-rule lift · traits · families · streams</code></a>
+</div>
+<div class="arrow">↺ Qualifiers or leaderboard entries can become founders in the next world</div>
+</figure>
+<section id="model">
+<h2>World and identity</h2>
+<p class="tag">Source · <a href="js/simulation.js">simulation.js</a> / OobWorld.reset, Oob, createOffspring</p>
+<table>
+<tr><th>Field</th><td>Type / unit</td><td>Meaning and source</td></tr>
+<tr><th>cycle · startingPopulation</th><td>integer</td><td>World time and original founder count. Each cycle ages active Oobs, charges one vitality for time and processes decisions in shuffled order until the finish condition.</td></tr>
+<tr><th>oobs · activeOobs</th><td>Oob[]</td><td>All births and founders versus living participants. Dormant Oobs remain available for histories. Newborns first act next cycle.</td></tr>
+<tr><th>soul · parentSoul · founderSoul</th><td>integer · nullable parent</td><td>Soul is a one-based ID local to a world. A founder has no parent. Descendants share their founder’s ID. Use run plus soul across worlds, never display name alone.</td></tr>
+<tr><th>generation · dynasty</th><td>integer · string or null</td><td>Generation starts at zero and advances at each birth. At first qualification a family receives a run/founder ID. Seeded founders reset generation but carry this ID to descendants.</td></tr>
+<tr><th>age · birthCycle</th><td>cycles</td><td>Age counts cycles begun while active. Birth cycle is world time. A parent pays 25–50% of maximum vitality, then the child receives 75% of the remainder rounded down to 100. A zero share means immediate dormancy.</td></tr>
+<tr><th>food · storedNutrition</th><td>FoodParticle[] · number[]</td><td>Ground pieces and each Oob’s stored vitality values. Regular ground food restores up to 300, regular stored food 200 and body food 150. Seasonal deposits add 2.5% of initial pieces rounded to the nearest integer every 100 cycles when enabled.</td></tr>
+</table></section>
+<section id="actions">
+<h2>Decisions and outcomes</h2>
+<p class="tag">Source · <a href="js/rules.js">rules.js</a> / RuleSystem.execute, forage, finishFight · <a href="js/simulation.js">simulation.js</a> / restoreVitality, recordDeath</p>
+<table>
+<tr><th>ruleOrder · ruleOrderKey</th><td>string[] · string</td><td>Ordered rule IDs and their readable labels joined by &gt;. Rule depth excludes the mandatory Forage and Feed and Explore suffix. The first applicable rule wins.</td></tr>
+<tr><th>ruleCounts</th><td>rule ID → integer</td><td>One increment per selected rule. An attempted approach can fail to reach contact. Use foragedMeals for successful ground meals and eat-stored selections for stored meals.</td></tr>
+<tr><th>health · recovery</th><td>vitality · source → number</td><td>Actual gains after capping at maxHealth. Sources are forage, storage and combat. closestRecovery records the lowest pre-recovery vitality, cycle, source and gain for a positive recovery.</td></tr>
+<tr><th>kills · combatLoss</th><td>count · vitality</td><td>A successful strike deals 200. A blocked attack costs the attacker 100. A fatal strike or recoil credits the winner with a kill and up to 400 vitality. Combat loss counts actual damage capped at remaining vitality.</td></tr>
+<tr><th>death</th><td>null or {cycle, cause, food}</td><td>Combat deaths also store the opponent name and a recoil flag. Stored pieces are counted before clearing. Combat deaths drop nothing. Other deaths drop stored pieces plus one body piece. A zero-vitality birth drops one body piece.</td></tr>
+<tr><th>lifetimeDistance</th><td>number · pixels</td><td>Sum of reported movement distances, including moves into contact. This is path length, not displacement from birth.</td></tr>
+</table></section>
+<section id="live">
+<h2>Live timeline and notifications</h2>
+<p class="tag">Source · <a href="js/charts.js">charts.js</a> · <a href="js/chronicle.js">chronicle.js</a> · <a href="js/terminal.js">terminal.js</a></p>
+<p>Up to 12 Oobs, the timeline stores individual vitality and stored food as cycle/value pairs. Above 12, it shows population and total stored food. Live Quants ranks the top three positive counts for kills, storage meals and living or total descendants. Family counts exclude founders. Total descendants include dormant births.</p>
+<p>Automatic stories appear at world and batch finishes. World recaps compare the starting population, cycle-end peak, largest net decline, first crossing of 10% ground food, surviving descendants and recoveries. Ground counts include drops. The highlighted recovery is the lowest recorded pre-recovery vitality among survivors when it was 100 or less.</p>
+<p>Every ten foreground finishes and at batch end, the terminal looks for a family qualifying in at least three worlds or an average trait change of at least 10% of its range across two groups of at least five qualifying worlds. Batch summaries compare durations across the batch and use its latest 100 worlds for rule, family and trait analysis. Individual events remain in the World log.</p>
+<p><code>/world</code> recaps the current world. <code>/food</code> sums recovered vitality and unused stores at death. Its leading source percentage divides the largest recovery total by all recovered vitality. <code>/roles</code> classifies each active-at-birth Oob by the source supplying over half its recovery, otherwise mixed or no recovery. <code>/honors</code> reports kills, family births with positive vitality, travel and lowest recovery point. The feed retains 250 entries. Filters affect visibility only.</p>
+</section>
+<section id="finish">
+<h2>Finish and session records</h2>
+<p class="tag">Source · <a href="js/session-stats.js">session-stats.js</a> · <a href="js/batch-worker.js">batch-worker.js</a> · <a href="js/app.js">app.js</a></p>
+<p>End conditions count distinct living rule orders. Each qualifying order supplies its oldest living Oob, breaking ties by lower soul. Standard seed results require at least 12 living orders, a world of at least 120 and a nonzero cycle. Automatic Generational Run also collects remaining representatives for smaller finishes. A world without qualifying seeds contributes no winner sample.</p>
+<p>Each completion returns a founder histogram, returning family IDs, cycle count and eligible winner snapshots. Only foreground worlds add individual and rule rankings. Continuing the same world to a narrower finish replaces its Quants contribution and terminal observation under the same run number. Seed and survivor history retain earlier qualifying finishes.</p>
+</section>
+<section id="quants">
+<h2>Quants and life stories</h2>
+<p class="tag">Source · <a href="js/stat-center.js">stat-center.js</a> · <a href="js/life-story.js">life-story.js</a></p>
+<p>Top and Bottom Rules sort the sum of ages for every identical ordered rule sequence across foreground worlds, including offspring. The top 12 have the most combined cycles. The bottom 12 have the fewest. A common order can lead on volume alone.</p>
+<p>Top Oobs shows up to 12 representatives from the latest foreground finish when available, otherwise the 12 longest lives. Bottom Oobs ranks the 12 shortest completed lives with positive starting vitality. Ties favor earlier runs then lower soul. Selecting a snapshot builds one sentence about starting vitality and outcome. An Oob with no rule selections never took a turn, even if its age is positive.</p>
+</section>
+<section id="survivors">
+<h2>Returning survivors and distributions</h2>
+<p class="tag">Source · <a href="js/session-stats.js">session-stats.js</a> / recordSeed, rankSurvivors · <a href="js/stat-center.js">stat-center.js</a> / render</p>
+<p><code>survivalRecord {id: string, runs: integer, cycles: integer}</code> follows a reseeded individual. Each qualification adds one run and its age. Descendants inherit dynasty identity but start their own individual record. For duplicate individual IDs the best record wins. At least two qualifications are required. Rank by runs, then cycles, then earlier run and lower soul.</p>
+<p>Distributions count the first 12 or 120 current leaderboard snapshots, one vote each. At 12 or more distinct integer values, the chart groups them into approximately ten intervals. Age and distance start in 100-unit buckets.</p>
+<table>
+<tr><th>Traits</th><td>integer or category</td><td>Attack, defense, movement, perception, rule depth, offspring cost %, hunger point % empty, starting vitality, storage capacity, body color, sensing radius (perception × 60 px) and mass (1 + body radius / 20).</td></tr>
+<tr><th>Outcomes</th><td>counts and measures</td><td>Offspring, kills, food at death or finish, stored and foraged meals, age in cycles and lifetime distance in pixels. These describe the ranked snapshot’s own life, not cumulative totals.</td></tr>
+</table>
+</section>
+<section id="analysis">
+<h2>Reading the longer-term signals</h2>
+<p class="tag">Source · <a href="js/chronicle.js">chronicle.js</a> / observation, lift, trend, dynasties · <a href="js/terminal.js">terminal.js</a></p>
+<p>The terminal keeps the latest 100 completed world observations and up to 100 per worker in the latest batch. Each stores first-rule counts, family keys and mean survivor traits. <code>/stream 2</code> isolates worker 2. Sequence workers share an initial state, so repeated outcomes are not independent trials.</p>
+<table>
+<tr><th>/insights</th><td>current board and recent worlds</td><td>Compare the Top 12 with the remaining ranked Oobs when at least three others are available. The largest average trait gap is scaled by its possible range. Recent first-rule representation and trait or dynasty changes use at most 100 completed worlds. /insights batch limits this to the latest batch. Analyze in terminal uses the selected chart’s actual counts and bins. All comparisons are descriptive.</td></tr>
+<tr><th><a href="js/survivor-patterns.js">/rules</a></th><td>counts per qualifier</td><td>Each survivor with decisions counts once per qualifying world. A rule dominates at 60% of selections. Otherwise, the smallest set of two to four rules covering at least 80% counts as balanced if its shares differ by at most 15 percentage points. First priorities are evenly spread when the most and least common observed shares differ by at most 15 points. Compare single-rule reliance in the first and last equal groups of 2–10 sampled worlds and report shifts of at least 5 points. For adjacent optional rules, compare both orders and count survivors who selected both at least once. A suggested mechanism is a hypothesis. These totals cannot establish that two actions occurred consecutively or improved survival.</td></tr>
+<tr><th>/lift</th><td>ratio</td><td>For each first rule, sum qualifying places and divide by the sum of expected places. Expected per world = qualifying places × matching founders ÷ all founders. Report the highest ratio with at least one expected place. Example: 3 of 12 winners from a 10% founder share gives 3 ÷ 1.2 = 2.5×. This compares representation, not causal effects.</td></tr>
+<tr><th>/evolution</th><td>means per world</td><td>Compare the first and last equal-sized groups of qualifying worlds, up to ten per group. Show the three largest changes relative to trait range. Each world has equal weight. World size and seed settings can change the mix.</td></tr>
+<tr><th>/dynasties</th><td>family ID → counts</td><td>Count each family once per world entered and once per world qualified, including its first qualifying appearance. Rank repeat families by wins, then fewer appearances. This can include multiple individual survivors.</td></tr>
+<tr><th>/leaders</th><td>individual records</td><td>Top three entries and a rule analysis of the first 12 from the session-wide returning survivor board. This command uses the full leaderboard, outside the rolling history window.</td></tr>
+</table>
+</section>
+<nav><a href="#map">↑ Data flow</a><a href="./#terminal">Return to terminal</a></nav>
+</main>
+</body>
+</html>

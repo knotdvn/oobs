@@ -12,9 +12,10 @@ export class GraphicsSystem {
     this.bounds = bounds;
     this.familyKey = familyKey;
     this.selectedSoul = null;
+    this.frozen = false;
     this.animationFrame = null;
     this.worldProvider = null;
-    this.panel = canvas.closest("details");
+    this.panel = canvas.closest("#simulation-body");
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(this.canvas);
     this.resize();
@@ -37,9 +38,9 @@ export class GraphicsSystem {
 
     const drawFrame = (time) => {
       const world = this.worldProvider();
-      if (this.panel.open) {
+      if (!this.panel.hidden) {
         const frame = [world.oobs, world.cycle, this.selectedSoul, this.canvas.width, this.canvas.height];
-        if (world.oobs.length <= 120 || frame.some((value, i) => value !== this.lastFrame?.[i])) {
+        if ((!this.frozen && world.oobs.length <= 120) || frame.some((value, i) => value !== this.lastFrame?.[i])) {
           this.render(world, time);
           this.lastFrame = frame;
         }
@@ -59,7 +60,7 @@ export class GraphicsSystem {
 
   setSelected(soul) {
     this.selectedSoul = soul;
-    if (this.animationFrame === null && this.panel.open && this.worldProvider) {
+    if (this.animationFrame === null && !this.panel.hidden && this.worldProvider) {
       this.render(this.worldProvider(), performance.now());
     }
   }
@@ -92,6 +93,42 @@ export class GraphicsSystem {
     this.drawEnvironment(context, world);
 
     const selectedOob = world.findOob(this.selectedSoul);
+    context.save();
+    if (selectedOob) {
+      context.strokeStyle = "#64469a";
+      context.lineWidth = 3;
+      context.setLineDash([8, 6]);
+      context.beginPath();
+      for (const home of world.homes) {
+        if (home.founderSoul !== selectedOob.founderSoul || !home.origin) continue;
+        context.moveTo(home.origin.x, home.origin.y);
+        context.lineTo(home.x, home.y);
+      }
+      context.stroke();
+      context.setLineDash([]);
+    }
+    for (const home of world.homes) {
+      const selected = home === selectedOob?.home;
+      const related = home.founderSoul === selectedOob?.founderSoul;
+      context.fillStyle = selected ? "#72ffd2" : related ? "#ceb4ff" : "#89d6f9";
+      context.strokeStyle = "#11283b";
+      context.lineWidth = selected ? 5 : 2;
+      const { x, y, radius: r } = home;
+      context.beginPath();
+      context.moveTo(x-r, y);
+      context.lineTo(x, y-r);
+      context.lineTo(x+r, y);
+      context.lineTo(x+r, y+r);
+      context.lineTo(x-r, y+r);
+      context.closePath();
+      context.fill();
+      context.stroke();
+      context.fillStyle = "#11283b";
+      context.font = "bold 16px sans-serif";
+      context.textAlign = "center";
+      context.fillText(String(home.portions.length), x, y+14);
+    }
+    context.restore();
     if (selectedOob?.isAlive) {
       this.drawPerception(context, selectedOob);
     }
@@ -114,7 +151,7 @@ export class GraphicsSystem {
       }
       if (selectedOob?.isAlive) this.drawOob(context, selectedOob, true);
     } else {
-      this.drawFood(context, world.food, time);
+      this.drawFood(context, world.food, this.frozen ? 0 : time);
       for (const oob of world.livingOobs) {
         this.drawOob(context, oob, oob.soul === this.selectedSoul);
         this.drawBirth(context, oob, world.cycle);
@@ -156,6 +193,14 @@ export class GraphicsSystem {
       dot.className = "key-dot";
       dot.style.backgroundColor = generationColor(generation);
       label.append(dot, generation ? "Generation " + generation : "Original · " + founder.name);
+      labels.push(label);
+    }
+    for (const [color, name] of [["#72ffd2", "Selected home"], ["#ceb4ff", "Other family homes"]]) {
+      const label = document.createElement("span");
+      const dot = document.createElement("i");
+      dot.className = "key-dot";
+      dot.style.backgroundColor = color;
+      label.append(dot, name);
       labels.push(label);
     }
     this.familyKey.replaceChildren(...labels);

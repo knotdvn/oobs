@@ -1,10 +1,12 @@
+import { batchRuns, sequenceWorkers, createWorkerPool } from "./batch-plan.js";
+import { rateKeys } from "./efficiency.js";
 import { OobWorld, OOB_COLORS } from "./simulation.js";
 import { renderOrderKey } from "./rule-labels.js";
-import { addResult, emptySession, rankRules, updateSurvivorBoard, variables } from "./session-stats.js";
+import { distributionInsight, addResult, emptySession, rankRules, updateSurvivorBoard, variables } from "./session-stats.js";
 
 
 
-export function createStatCenter(world, inspectOob, refreshReadyWorld) {
+export function createStatCenter(world, inspectOob, refreshReadyWorld, terminal, applyWorldSetup) {
   const session = emptySession();
   const selector = document.querySelector("#seed-mode");
   let mode = "series";
@@ -47,9 +49,12 @@ export function createStatCenter(world, inspectOob, refreshReadyWorld) {
     if (!panel.open) return;
     const survivors = session.returningSurvivors.slice(0, Number(group.dataset.distribution));
     const [, readValue, binSize] = variables[variable.value];
+    const isRate = rateKeys.has(variable.value);
     const frequencies = new Map();
     for (const survivor of survivors) {
-      const value = String(readValue(survivor));
+      const raw = readValue(survivor);
+      if (raw === null) continue;
+      const value = String(isRate ? Math.floor(raw / 10) * 10 : raw);
       frequencies.set(value, (frequencies.get(value) ?? 0) + 1);
     }
     let counts = [...frequencies];
@@ -67,16 +72,28 @@ export function createStatCenter(world, inspectOob, refreshReadyWorld) {
       }
       counts = [...ranges].map(([start, n]) => [String(start), n]);
     }
-    counts.sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true }));
+    counts.sort(([a], [b]) => variable.value === "color" ? a.localeCompare(b) : Number(a) - Number(b));
     const peak = Math.max(1, ...counts.map(([, n]) => n));
-    const samples = survivors.length;
-    document.querySelector("#distribution-samples").textContent = samples
-      ? samples + (samples === 1 ? " ranked survivor" : " ranked survivors") + " · current leaderboard"
-      : "Oobs enter the leaderboard after surviving two qualifying runs.";
-    histogram.replaceChildren(...counts.map(([value, n]) => {
+    const samples = counts.reduce((sum, [,n]) => sum + n, 0);
+    const coverage = samples + " of " + survivors.length + " ranked survivors with a measurement";
+    document.querySelector("#distribution-samples").textContent = !survivors.length
+      ? "Oobs enter the leaderboard after surviving two qualifying runs."
+      : samples < survivors.length ? coverage
+      : samples + (samples === 1 ? " ranked survivor" : " ranked survivors") + " · current leaderboard";
+    const label = variables[variable.value][0];
+    const chartCounts = counts.map(([value,n]) => {
+      if (isRate) return [value === "100" ? "100%" : value + "–<" + (Number(value) + 10) + "%", n];
+      return [bin ? value + "–" + (Number(value) + bin - 1) : value, n];
+    });
+    document.querySelector("#analyze-distribution").onclick = () => {
+      const summary = survivors.length && !samples ? "No ranked survivor has a value for this metric yet."
+        : distributionInsight(label, chartCounts);
+      terminal.reportDistribution(group.textContent + " · " + label, summary);
+    };
+    histogram.replaceChildren(...chartCounts.map(([value, n]) => {
       const row = document.createElement("li");
       const name = document.createElement("span");
-      name.textContent = bin ? value + "–" + (Number(value) + bin - 1) : value;
+      name.textContent = value;
       if (variable.value === "color") {
         const color = OOB_COLORS.find(item => item.label === value);
         if (color) {
@@ -116,7 +133,7 @@ export function createStatCenter(world, inspectOob, refreshReadyWorld) {
       const oobs = side === "top" && showSeeds ? latestSimulationSeeds : session[side];
       document.getElementById(side + "-oobs").replaceChildren(...oobs.map(oob => {
         const detail = "Run " + oob.run + " · " + oob.age.toLocaleString() + " cycles";
-        return inspectorRow(oob, detail);
+        return inspectorRow(oob, detail, true);
       }));
     }
   }
@@ -126,16 +143,21 @@ export function createStatCenter(world, inspectOob, refreshReadyWorld) {
       const { cycles, runs } = oob.survivalRecord;
       return inspectorRow(oob, runs.toLocaleString() + " runs survived · " + cycles.toLocaleString() + " cycles");
     }));
-    document.getElementById("survivor-empty").hidden = session.returningSurvivors.length > 0;
+    const unlocked = session.returningSurvivors.length > 0;
+    document.getElementById("survivor-empty").hidden = unlocked;
+    document.getElementById("seed-unlock").hidden = unlocked;
+    for (const option of selector.options) {
+      if (option.value !== "series") option.disabled = !unlocked;
+    }
   }
 
-  function inspectorRow(oob, detail) {
+  function inspectorRow(oob, detail, showStory = false) {
     const row = document.createElement("li");
     const button = document.createElement("button");
     button.type = "button";
     button.className = "text-button";
     button.textContent = oob.name + " #" + oob.soul + " · " + detail;
-    button.onclick = () => inspectOob(oob);
+    button.onclick = () => inspectOob(oob, showStory);
     row.append(button);
     return row;
   }
@@ -143,7 +165,7 @@ export function createStatCenter(world, inspectOob, refreshReadyWorld) {
   // Only foreground runs contribute to Quants. Rebuild their latest finish
   // from the pre-run totals while retaining batch completions and seed history.
   let foreground;
-  function record(result, { fromBatch = false } = {}) {
+  function record(result, { fromBatch = false, stream } = {}) {
     let existingRun;
     if (!fromBatch) {
       if (foreground?.firstFounder === world.oobs[0]) {
@@ -157,7 +179,8 @@ export function createStatCenter(world, inspectOob, refreshReadyWorld) {
       session.bottom = foreground.bottom.slice();
     }
     const seeds = addResult(session, result, { includeInQuants: !fromBatch, existingRun });
-    if (seeds.length >= 12) latestSeeds = seeds;
+    terminal.record(existingRun ?? session.completed, result.entrants, seeds, session.returningSurvivors, stream);
+    if (seeds.length >= 12 || (fromBatch && seeds.length)) latestSeeds = seeds;
     if (!fromBatch) {
       latestSimulationSeeds = seeds.slice(0, 12);
       renderQuants();
@@ -169,26 +192,56 @@ export function createStatCenter(world, inspectOob, refreshReadyWorld) {
   }
 
   const progressBox = document.querySelector("#batch-progress");
+  const disclosure = document.querySelector("#batch-disclosure");
+  disclosure.addEventListener("click", () => {
+    const expand = disclosure.getAttribute("aria-expanded") !== "true";
+    disclosure.setAttribute("aria-expanded", String(expand));
+    disclosure.title = expand ? "Collapse batch progress" : "Expand batch progress";
+    progressBox.hidden = !expand;
+  });
   const cycleBar = document.querySelector("#batch-cycle-bar");
   const cycleCount = document.querySelector("#batch-cycle-count");
   const spinner = document.querySelector("#batch-spinner");
+  const batchDetails = document.querySelector("#batch-details");
+  function reportBatch(message) {
+    status.textContent = message;
+    status.title = message;
+    batchDetails.textContent = message + (progressBox.hidden && disclosure.hidden ? "" : " · " + cycleCount.textContent);
+  }
   const cycleHistory = new Map();
-  let workers = [];
+  const workerStatus = document.querySelector("#worker-status");
+  const workers = createWorkerPool((active, paused) => {
+    workerStatus.hidden = !active;
+    workerStatus.textContent = active + (active === 1 ? " worker" : " workers") + " active" +
+      (paused ? " · " + paused + " paused during playback" : "");
+  });
+  const sequenceBox = document.querySelector("#batch-sequence");
+  const baseRuns = buttons.map(button => Number(button.dataset.batch));
+  function renderBatchPlan() {
+    buttons.forEach((button, i) => {
+      const runs = batchRuns(baseRuns[i], world.populationMode, sequenceBox.checked);
+      button.dataset.batch = runs;
+      button.textContent = "Run " + runs.toLocaleString("en-US");
+    });
+  }
+  sequenceBox.addEventListener("change", renderBatchPlan);
+  renderBatchPlan();
   let seedsAtBatchStart;
   function finish(message, complete = false) {
     spinner.hidden = true;
-    if (!complete) progressBox.hidden = true;
-    workers.forEach(worker => worker.terminate());
-    workers = [];
+    if (!complete) disclosure.hidden = progressBox.hidden = true;
+    workers.clear();
     buttons.forEach(button => { button.disabled = false; });
     stop.hidden = true;
-    status.textContent = message;
+    reportBatch(message);
+    terminal.endBatch();
     if (latestSeeds !== seedsAtBatchStart) refreshReadyWorld();
   }
 
   function start(size) {
+    terminal.startBatch();
     const batchMode = mode;
-    const sequence = document.querySelector("#batch-sequence").checked;
+    const sequence = sequenceBox.checked;
     seedsAtBatchStart = latestSeeds;
     const settings = { ...seedSettings(), population: world.populationMode, cornerFoodEnabled: world.cornerFoodEnabled };
     let dispatched = 0, completed = 0, finishedCycles = 0;
@@ -217,16 +270,19 @@ export function createStatCenter(world, inspectOob, refreshReadyWorld) {
       const label = done ? "0 cycles left" : estimated
         ? "about " + remaining.toLocaleString() + " cycles left" : "estimating cycles left…";
       cycleCount.textContent = processed.toLocaleString() + " cycles processed · " + label;
+      cycleCount.title = cycleCount.textContent;
+      batchDetails.textContent = status.textContent + " · " + cycleCount.textContent;
     }
-    progressBox.hidden = false;
+    disclosure.hidden = false;
+    progressBox.hidden = disclosure.getAttribute("aria-expanded") === "false";
     spinner.hidden = false;
     updateCycles();
     const progress = () => completed.toLocaleString() + " of " + size.toLocaleString();
     buttons.forEach(button => { button.disabled = true; });
     stop.hidden = false;
     stop.onclick = () => finish("Batch stopped · " + progress() + " completed");
-    status.textContent = "Running · " + progress();
-    const poolSize = sequence ? Math.min(4, size) : Math.min(size, settings.seedSeries && settings.population !== "12" ? 1 : 4, Math.max(1, (navigator.hardwareConcurrency || 2) - 1));
+    reportBatch(progress());
+    const poolSize = sequence ? Math.min(sequenceWorkers(settings.population), size) : 1;
     try {
       let startingState;
       if (sequence && poolSize > 1) {
@@ -240,12 +296,12 @@ export function createStatCenter(world, inspectOob, refreshReadyWorld) {
         const quota = Math.floor(size / poolSize) + (i < size % poolSize ? 1 : 0);
         let streamCompleted = 0;
         const worker = new Worker(new URL("./batch-worker.js", import.meta.url), { type: "module" });
-        workers.push(worker);
+        workers.add(worker);
         worker.onerror = () => {
-          if (workers.includes(worker)) finish("Batch interrupted · " + progress() + " completed");
+          if (workers.has(worker)) finish("Batch interrupted · " + progress() + " completed");
         };
         worker.onmessage = ({ data }) => {
-          if (!workers.includes(worker)) return;
+          if (!workers.has(worker)) return;
           if (data.type === "progress") {
             activeCycles.set(worker, data.cycles);
             updateCycles();
@@ -255,7 +311,7 @@ export function createStatCenter(world, inspectOob, refreshReadyWorld) {
           finishedCycles += data.cycles;
           history.runs++;
           history.cycles += data.cycles;
-          const seeds = record(data.result, { fromBatch: true });
+          const seeds = record(data.result, { fromBatch: true, stream: i + 1 });
           if (batchMode !== "series") {
             if (sequence) {
               for (const seed of seeds) updateSurvivorBoard(survivors, seed);
@@ -263,18 +319,20 @@ export function createStatCenter(world, inspectOob, refreshReadyWorld) {
             } else {
               streamSettings.seeds = rankedSeeds(batchMode, session.returningSurvivors);
             }
-          } else if (seeds.length >= 12) {
+          } else if (seeds.length) {
             streamSettings.seeds = seeds;
           }
           streamCompleted++;
           completed++;
           updateCycles();
-          status.textContent = "Running · " + progress();
+          reportBatch(progress());
           if (completed === size) {
             finish("Batch complete · " + progress(), true);
           } else if (sequence ? streamCompleted < quota : dispatched < size) {
             dispatched++;
             worker.postMessage(streamSettings);
+          } else {
+            workers.remove(worker);
           }
         };
         dispatched++;
@@ -311,10 +369,10 @@ export function createStatCenter(world, inspectOob, refreshReadyWorld) {
   variable.addEventListener("change", render);
   render();
   selector.addEventListener("change", () => {
+    if (!session.returningSurvivors.length) selector.value = "series";
+    if (selector.value === mode) return;
     mode = selector.value;
-    renderSeedProjection();
-    renderQuants();
-    refreshReadyWorld();
+    applyWorldSetup();
   });
-  return { record, seedSettings, renderSeedProjection };
+  return { record, seedSettings, renderSeedProjection, renderBatchPlan, setSimulationRunning: workers.setPlaying };
 }

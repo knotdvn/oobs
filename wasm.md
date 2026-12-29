@@ -1,6 +1,6 @@
 # WebAssembly considerations for Oobs
 
-## How Attempt 4 runs batches
+## How Attempt 5 runs batches
 
 Each JavaScript Web Worker owns a world, advances it cycle by cycle without animation or playback delays, and sends one summary back when the run finishes. The visible simulation can run alongside the batch. [Batch worker](js/batch-worker.js)
 
