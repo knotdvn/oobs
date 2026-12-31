@@ -145,10 +145,7 @@ export class OobCharts {
     this.lastRankCycle = this.world.cycle;
     const ranks = Object.fromEntries([...this.liveLists].map(list => [list.dataset.liveRank, []]));
     const families = new Map();
-    const homeCounts = new Map();
-    for (const {founderSoul} of this.world.homes) {
-      homeCounts.set(founderSoul, (homeCounts.get(founderSoul) ?? 0) + 1);
-    }
+    const homeCounts = this.world.familyHomesBuilt;
     // Equal rates favor more measured vitality, then the lower soul number.
     function rank(board, oob, value, exposure = 0) {
       if (value === null || (!value && !exposure)) return;

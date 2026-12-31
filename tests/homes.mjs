@@ -217,3 +217,62 @@ test("a clone disperses from an edge by walking before paying for a home", () =>
   assert.equal(world.homes.length,0);
   assert.ok(world.oobs.every(o=>!o.home && !o.settlementTarget));
 });
+
+test("empty homes disappear only on builder death and residents can rebuild", () => {
+  const {world,owner,act} = fixture();
+  owner.offspringCost = 25;
+  act(owner,"build-home");
+  const child = world.createOffspring(owner);
+  const sibling = world.createOffspring(owner);
+  sibling.health = 0;
+  world.recordDeath(sibling,"time");
+  assert.equal(world.homes.length,1);
+  child.settlementTarget = {x:500,y:300};
+  owner.health = 0;
+  world.recordDeath(owner,"combat",{dropFood:false});
+  assert.equal(world.homes.length,0);
+  assert.equal(owner.home,null);
+  assert.equal(child.home,null);
+  assert.equal(child.settlementTarget,null);
+  assert.ok(act(child,"build-home"));
+  assert.equal(world.familyHomesBuilt.get(owner.soul),2);
+  assert.equal(world.homes.length,1);
+});
+
+test("builder spending its last vitality leaves no empty home on the newborn", () => {
+  const {world,owner,act} = fixture();
+  act(owner,"build-home");
+  owner.health = owner.offspringVitalityCost;
+  const child = world.createOffspring(owner);
+  assert.equal(child.home,null);
+  assert.equal(world.homes.length,0);
+});
+
+for (const action of ["deposit", "eat", "withdraw"]) {
+  test("empty home after builder death with a clone that did " + action, () => {
+    const {world,owner,act} = fixture();
+    owner.offspringCost = 25;
+    act(owner,"build-home");
+    const child = world.createOffspring(owner);
+    const home = owner.home;
+    Object.assign(child.body,{x:home.x,y:home.y});
+    const depositor = action === "deposit" ? child : owner;
+    const eater = action === "deposit" ? owner : child;
+    depositor.health = 900;
+    depositor.storedFood = 1;
+    depositor.storedNutrition = [200];
+    act(depositor,"deposit-home");
+    eater.health = 200;
+    act(eater,"withdraw-home");
+    if (action === "eat") act(eater,"eat-stored");
+    assert.equal(home.portions.length,0);
+    owner.health = 0;
+    world.recordDeath(owner,"time");
+    if (action === "withdraw") assert.equal(child.homeMeals,0);
+    assert.equal(world.homes.length,1);
+    assert.equal(child.home,home);
+    child.health = 0;
+    world.recordDeath(child,"time");
+    assert.equal(world.homes.length,0);
+  });
+}

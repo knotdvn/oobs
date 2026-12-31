@@ -29,7 +29,7 @@ export const homeDescriptions = {
   ],
   "build-home": [
     "Needs no existing home and more than " + HOME_COST + " vitality after the cycle tick.",
-    "Spends " + HOME_COST + " vitality to build a private, nonblocking store here. It holds " + HOME_CAPACITY + " portions. New offspring inherit access, even after the builder dies. Homes reset each world."
+    "Spends " + HOME_COST + " vitality to build a private, nonblocking store here. It holds " + HOME_CAPACITY + " portions. New offspring inherit access. Stocked homes survive the builder. An empty home survives while a living clone has deposited or withdrawn food there. A withdrawal counts immediately, even before eating. Homes reset each world."
   ],
   "return-home": [
     "Outside home contact, at or above its inherited return load (1–5 portions) and room to deposit while not hungry, or hungry with an empty pack and food at home. The corresponding transfer rule must be present.",
@@ -41,7 +41,7 @@ export const homeDescriptions = {
   ],
   "withdraw-home": [
     "Touching its own stocked home with an empty pack and either hungry or assigned a positive travel reserve.",
-    "Takes the oldest portions up to its travel reserve, or one when hungry with a zero reserve. Feed from Storage is a separate rule and turn."
+    "Takes the oldest portions up to its travel reserve, or one when hungry with a zero reserve. This withdrawal immediately qualifies a living clone to keep the home alive. Feed from Storage is a separate rule and turn."
   ],
 };
 
@@ -54,6 +54,9 @@ function buildHome(oob, world, origin = null) {
   };
   oob.settlementTarget = null;
   world.homes.push(oob.home);
+  world.homeResidents.set(oob.home, [oob]);
+  const counts = world.familyHomesBuilt;
+  counts.set(oob.founderSoul, (counts.get(oob.founderSoul) ?? 0) + 1);
   return oob.name + " builds a home for " + HOME_COST + " vitality.";
 }
 
@@ -126,6 +129,7 @@ export const homeRules = [
       oob.home.portions.push(...oob.storedNutrition.splice(0, count));
       oob.storedFood -= count;
       oob.homeDeposits += count;
+      world.recordHomeUse(oob, oob.home);
       oob.homeRations = Math.max(0, oob.homeRations - count);
       world.homeFood += count;
       return oob.name + " deposits " + count + " at home.";
@@ -138,6 +142,7 @@ export const homeRules = [
       // Withdrawal requires an empty pack. Any later pickups queue behind this portion.
       const count = Math.min(oob.home.portions.length, Math.max(1, oob.travelReserve));
       oob.homeRations = count;
+      world.recordHomeUse(oob, oob.home);
       oob.storedNutrition.push(...oob.home.portions.splice(0, count));
       oob.storedFood = count;
       world.homeFood -= count;

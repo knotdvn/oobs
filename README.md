@@ -78,7 +78,7 @@ inspector lists that order. Explore always applies and occupies the final slot. 
 
 Founders draw a return load from 1–5 and a travel reserve from zero to one less than that load. Both draws are uniform over their eligible integers. Clones and seeded founders inherit these traits but start without remembered locations. Deposits keep the reserve in the pack. All trip rules compete in normal priority order.
 
-Each home holds 100 portions, up to 20,000 vitality. Transfers preserve stored values in arrival order. New clones share the parent’s existing home. Access persists after the builder dies. Other Oobs can cross a home freely but cannot use it. New worlds start without homes.
+Each home holds 100 portions, up to 20,000 vitality. Transfers preserve stored values in arrival order. New clones share the parent’s existing home. When the builder dies, a stocked home stays. An empty home survives while a living descendant has deposited or withdrawn food there. A withdrawal counts immediately, even before eating. When the last qualifying user dies, an empty home disappears and its remaining residents can build again. Other Oobs can cross a home freely but cannot use it. New worlds start without homes.
 
 
 Founders draw an integer offspring cost from 25% through 50% of maximum

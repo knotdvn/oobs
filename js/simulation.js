@@ -302,6 +302,9 @@ export class OobWorld {
     this.oobs = [];
     this.activeOobs = [];
     this.homes = [];
+    this.homeResidents = new WeakMap();
+    this.usedHomes = new WeakMap();
+    this.familyHomesBuilt = new Map();
     this.homeFood = 0;
     this.food = [];
     this.cycle = 0;
@@ -344,10 +347,34 @@ export class OobWorld {
     return this.livingOrders !== null && this.livingOrders.size <= this.orderLimit;
   }
 
+  recordHomeUse(oob, home) {
+    if (!home || home.builderSoul === oob.soul || !this.homeResidents.has(home)) return;
+    if (!this.usedHomes.has(oob)) this.usedHomes.set(oob, new Set());
+    this.usedHomes.get(oob).add(home);
+  }
+
+  retireEmptyHome(home) {
+    const residents = this.homeResidents.get(home);
+    if (!residents || home.portions.length) return;
+    if (residents.some(o => o.isAlive && !o.death &&
+        (o.soul === home.builderSoul || this.usedHomes.get(o)?.has(home)))) return;
+    const index = this.homes.indexOf(home);
+    if (index >= 0) this.homes.splice(index, 1);
+    for (const resident of residents) {
+      if (resident.home !== home) continue;
+      resident.home = null;
+      resident.settlementTarget = null;
+    }
+    this.homeResidents.delete(home);
+  }
+
   recordDeath(oob, cause, { dropFood = true, opponent, recoil } = {}) {
     this.livingCount--;
     const count = oob.storedFood;
     oob.death = { cycle: this.cycle, cause, food: count };
+    if (oob.home?.builderSoul === oob.soul) this.retireEmptyHome(oob.home);
+    for (const home of this.usedHomes.get(oob) ?? []) this.retireEmptyHome(home);
+    this.usedHomes.delete(oob);
     if (opponent) Object.assign(oob.death, { opponent, recoil });
     oob.storedFood = 0;
     this.physics.bodyGrid?.remove(oob);
@@ -391,6 +418,9 @@ export class OobWorld {
     this.qualifiesForSeeds = seedSeries && (total >= 120 || endCondition === "auto");
     this.endReached = false;
     this.homes = [];
+    this.homeResidents = new WeakMap();
+    this.usedHomes = new WeakMap();
+    this.familyHomesBuilt = new Map();
     this.homeFood = 0;
     this.populationMode = String(mode);
     this.startingPopulation = total;
@@ -455,6 +485,7 @@ export class OobWorld {
       label: parent.colorLabel, hue: parent.colorHue };
     const child = new Oob(this.oobs.length + 1, color, parent.face, position,
       [...parent.ruleOrder], parent, this.cycle);
+    if (child.home) this.homeResidents.get(child.home).push(child);
     if (!parent.isAlive) {
       this.recordDeath(parent, "Spent remaining vitality on offspring");
     }
